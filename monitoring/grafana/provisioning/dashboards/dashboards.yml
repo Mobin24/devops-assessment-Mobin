@@ -1,0 +1,13 @@
+# Dashboards are loaded from JSON files in the repository. UI edits are not saved back,
+# so the files stay the single source of truth.
+apiVersion: 1
+
+providers:
+  - name: devops-assessment
+    folder: DevOps Assessment
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards
