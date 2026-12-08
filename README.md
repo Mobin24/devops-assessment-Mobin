@@ -14,7 +14,7 @@ Prometheus / Grafana / Loki / Alloy / Node Exporter / cAdvisor stack.
 | 0B | Terraform bootstrap (state, ECR, OIDC, IAM) | Applied; IAM simulation test pending (operator user cannot run the simulator) |
 | 2 | Observability and monitoring | Done |
 | 3 | Health script, systemd timer, PR CI | Done |
-| 4 | AWS infrastructure with Terraform | Not started |
+| 4 | AWS infrastructure with Terraform | Code and plans done; staging apply comes with Phase 5 |
 | 5 | CD, deployment, smoke test, rollback | Not started |
 | 6 | Kubernetes (kind) | Not started |
 | 7 | Final documentation and cleanup | Not started |
@@ -560,7 +560,113 @@ run where the gates fail on purpose ([`p3-pr-ci-red.png`](docs/screenshots/p3-pr
 
 ## 13. Infrastructure as code (Terraform)
 
-<!-- TODO(Phase 0B, 4 and 5): bootstrap stack, infra stack, staging/production, plan and apply. -->
+Two stacks, applied in order. Both use the AWS provider `~> 6.0` (locked to 6.75.0 in
+`.terraform.lock.hcl`, with hashes for Linux, macOS and Windows) and Terraform 1.10 or newer.
+
+| Stack | Folder | State | Creates |
+|---|---|---|---|
+| **bootstrap** | [`terraform/bootstrap`](terraform/bootstrap) | local file, backed up outside the repo | S3 state bucket, ECR repository, GitHub OIDC provider, 3 CI roles |
+| **infra** | [`terraform/infra`](terraform/infra) | S3, one state file per environment | security group, instance role and profile, CloudWatch log group, EC2 instance |
+
+The bootstrap stack keeps local state because it creates the bucket that would hold it
+(chicken and egg). It changes rarely and its outputs go into the GitHub variables
+(section 9) and into `terraform/infra/envs/*.backend.hcl`.
+
+### Bootstrap stack
+
+```bash
+cd terraform/bootstrap
+terraform init
+terraform plan -out=bootstrap.tfplan \
+  -var state_bucket_name=devops-assessment-mobin-tfstate-apse1 \
+  -var github_repository=Mobin24/devops-assessment-Mobin
+terraform apply bootstrap.tfplan
+```
+
+- **State bucket**: versioned, AES-256 encrypted, all four public-access blocks on, bucket
+  policy denies non-TLS requests.
+- **ECR**: tags are **immutable** (a tag such as a commit SHA always means the same image),
+  scan on push, a lifecycle policy that keeps the last 10 SHA-tagged images.
+- **GitHub OIDC**: CI gets short-lived credentials; there are no AWS keys in GitHub.
+  Each role trusts exactly one GitHub subject:
+
+| Role | Trusted subject | Can do |
+|---|---|---|
+| `devops-assessment-ecr-push` | `repo:Mobin24/devops-assessment-Mobin:ref:refs/heads/main` | push and pull this one ECR repository |
+| `devops-assessment-deploy-staging` | `…:environment:staging` | `ssm:SendCommand` with `AWS-RunShellScript`, only on instances tagged `Project=devops-assessment` **and** `Environment=staging` |
+| `devops-assessment-deploy-production` | `…:environment:production` | the same for `Environment=production` |
+
+The deploy roles have an explicit **Deny** on changing EC2 and SSM tags. Without it, a
+role could retag a production instance as staging and then reach it.
+
+Evidence: [`p0b-bootstrap-plan.txt`](docs/evidence/p0b-bootstrap-plan.txt),
+[`p0b-bootstrap-apply.txt`](docs/evidence/p0b-bootstrap-apply.txt) and a check of the real
+AWS state, not just Terraform's view of it ([`p0b-verify.txt`](docs/evidence/p0b-verify.txt)).
+
+### Infra stack: one code base, two environments
+
+The environment is picked by two files, never by editing code:
+
+```bash
+cd terraform/infra
+terraform init -reconfigure -backend-config=envs/staging.backend.hcl
+terraform plan -var-file=envs/staging.tfvars -out=staging.tfplan
+terraform apply staging.tfplan
+
+# production: same commands with envs/production.*
+```
+
+| | staging | production |
+|---|---|---|
+| State key | `infra/staging/terraform.tfstate` | `infra/production/terraform.tfstate` |
+| Inbound port 80 from | `0.0.0.0/0` | `203.0.113.0/24` (example range, replace before use) |
+| Log retention | 7 days | 30 days |
+| Instance | `t3.micro` | `t3.micro` |
+
+**State locking** uses S3 native locking (`use_lockfile = true`, Terraform 1.10+): a
+`.tflock` object is written next to the state file with a conditional put, so two applies
+cannot run at once. No DynamoDB table is needed.
+
+**What the infra stack builds**
+
+- **Network**: the default VPC (the task allows it; it has public subnets, so no NAT gateway
+  is needed). The instance gets an ordinary public IP, no Elastic IP.
+- **Security group**: one inbound rule, TCP 80 from `allowed_ingress_cidrs`. **No port
+  22**: there is no SSH key at all; shell access and deployments use SSM. Outbound is only
+  TCP 443, which covers ECR, SSM, CloudWatch Logs and the package repositories. DNS, the
+  metadata service and the time service are link-local and not affected.
+- **EC2**: Amazon Linux 2023 (latest AMI from AWS's public SSM parameter), **IMDSv2
+  required** with a hop limit of 1 (containers cannot reach the instance's credentials),
+  encrypted gp3 root volume, CPU credits set to `standard` so a busy t3 throttles instead of
+  billing extra. A newer AMI does not replace the server on the next plan
+  (`ignore_changes = [ami]`); that is done on purpose with `-replace`.
+- **Instance role** (least privilege):
+
+| Permission | Resource |
+|---|---|
+| `ecr:GetAuthorizationToken` | `*` (AWS does not allow a narrower resource) |
+| `ecr:BatchGetImage`, `GetDownloadUrlForLayer`, `BatchCheckLayerAvailability` (pull only) | this ECR repository |
+| `logs:CreateLogStream`, `logs:PutLogEvents` | this environment's log group |
+| AWS managed `AmazonSSMManagedInstanceCore` | needed by the SSM agent for Run Command and Session Manager |
+
+  The task's example lists only ECR pull and CloudWatch Logs. SSM is added because
+  deployments go through SSM Run Command instead of SSH (section 14).
+
+- **CloudWatch Logs**: log group `/devops-assessment/<environment>` with the retention
+  above. Docker's `awslogs` log driver is the default for every container on the instance,
+  in `non-blocking` mode so a slow CloudWatch never stalls the app.
+- **User data** (first boot): installs Docker and the ECR credential helper (so `docker
+  pull` uses the instance role, no `docker login` with a 12-hour token), writes
+  `/opt/app/app.env` (container name, ports, registry) and `/opt/app/bin/run-app.sh` (the
+  only place with the `docker run` flags), and creates `/opt/app/state` for the deploy and
+  rollback scripts. It starts the app only if `initial_image_tag` is set; by default the
+  first CD run deploys it. Changing user data replaces the instance, because user data only
+  runs on first boot.
+
+Plans: [`p4-plan-staging.txt`](docs/evidence/p4-plan-staging.txt) and
+[`p4-plan-production.txt`](docs/evidence/p4-plan-production.txt), 9 resources each.
+
+<!-- TODO(Phase 5): staging apply evidence, destroy instructions. -->
 
 ## 14. Deployment and rollback strategy
 
