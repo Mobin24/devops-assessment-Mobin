@@ -1,0 +1,42 @@
+# Phase 6 (kind), 2026-12-08. Local cluster, no cloud resources.
+$ kubectl -n devops-assessment rollout history deployment/app
+deployment.apps/app 
+REVISION  CHANGE-CAUSE
+1         <none>
+2         update to 1.0.4
+
+# Same request loop as in p6-rolling-update.txt runs during the rollback.
+
+$ kubectl -n devops-assessment rollout undo deployment/app
+Warning: resource deployments/app was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future 'kubectl apply' operations. Consider using 'kubectl apply' with your previous configuration file instead.
+deployment.apps/app rolled back
+
+$ kubectl -n devops-assessment rollout status deployment/app
+Waiting for deployment "app" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "app" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "app" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "app" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "app" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "app" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "app" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "app" rollout to finish: 1 old replicas are pending termination...
+deployment "app" successfully rolled out
+
+$ kubectl -n devops-assessment rollout history deployment/app
+deployment.apps/app 
+REVISION  CHANGE-CAUSE
+2         update to 1.0.4
+3         <none>
+
+$ kubectl -n devops-assessment get deployment app -o jsonpath={.spec.template.spec.containers[0].image}
+devops-assessment:1.0.3
+
+# Request loop result
+requests: 482
+by status and version:
+    359   HTTP 200  version 1.0.3
+    123   HTTP 200  version 1.0.4
+first 1.0.3 answer: 15:40:44.16   last 1.0.4 answer: 15:40:58.27
+
+$ curl -s http://localhost:8081/
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.3"}

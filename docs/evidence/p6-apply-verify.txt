@@ -1,0 +1,54 @@
+# Phase 6 (kind), 2026-12-08. Local cluster, no cloud resources.
+$ kubectl apply -k k8s/
+namespace/devops-assessment unchanged
+configmap/app-config unchanged
+service/app unchanged
+deployment.apps/app unchanged
+horizontalpodautoscaler.autoscaling/app unchanged
+ingress.networking.k8s.io/app unchanged
+
+$ kubectl -n devops-assessment rollout status deployment/app
+deployment "app" successfully rolled out
+
+$ kubectl -n devops-assessment get pods,svc,ingress -o wide
+NAME                      READY   STATUS    RESTARTS   AGE   IP            NODE                   NOMINATED NODE   READINESS GATES
+pod/app-cc7566868-2cpf6   1/1     Running   0          21s   10.244.0.10   devops-control-plane   <none>           <none>
+pod/app-cc7566868-pj5vl   1/1     Running   0          21s   10.244.0.11   devops-control-plane   <none>           <none>
+
+NAME          TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)   AGE   SELECTOR
+service/app   ClusterIP   10.96.191.221   <none>        80/TCP    21s   app.kubernetes.io/name=devops-assessment
+
+NAME                            CLASS   HOSTS   ADDRESS     PORTS   AGE
+ingress.networking.k8s.io/app   nginx   *       localhost   80      21s
+
+$ kubectl -n devops-assessment get hpa
+NAME   REFERENCE        TARGETS              MINPODS   MAXPODS   REPLICAS   AGE
+app    Deployment/app   cpu: <unknown>/70%   2         5         2          21s
+
+$ curl -s http://localhost:8081/
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.3"}
+$ curl -s http://localhost:8081/health
+{"status":"ok"}
+
+$ kubectl -n devops-assessment get pod app-cc7566868-2cpf6 -o yaml   # parts: security context, Secret reference, probes
+pod securityContext: {"runAsGroup":65532,"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}}
+container securityContext: {"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}
+env: [{"name":"DEMO_SECRET_VALUE","valueFrom":{"secretKeyRef":{"key":"DEMO_SECRET_VALUE","name":"app-secret"}}}]
+resources: {"limits":{"cpu":"500m","memory":"256Mi"},"requests":{"cpu":"100m","memory":"96Mi"}}
+readinessProbe: {"path":"/health","port":"http","scheme":"HTTP"}
+livenessProbe: {"path":"/health","port":"http","scheme":"HTTP"}
+preStop: {"sleep":{"seconds":5}}
+automountServiceAccountToken: false
+
+$ kubectl get namespace devops-assessment --show-labels
+NAME                STATUS   AGE   LABELS
+devops-assessment   Active   82s   app.kubernetes.io/part-of=devops-assessment,kubernetes.io/metadata.name=devops-assessment,pod-security.kubernetes.io/enforce-version=latest,pod-security.kubernetes.io/enforce=restricted
+
+$ kubectl -n devops-assessment get hpa   # after about a minute
+NAME   REFERENCE        TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+app    Deployment/app   cpu: 5%/70%   2         5         2          76s
+
+$ kubectl -n devops-assessment top pods
+NAME                  CPU(cores)   MEMORY(bytes)   
+app-cc7566868-2cpf6   5m           38Mi            
+app-cc7566868-pj5vl   5m           38Mi            

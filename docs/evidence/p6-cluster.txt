@@ -1,0 +1,36 @@
+# Phase 6 (kind), 2026-12-08. Local cluster, no cloud resources.
+$ kind version
+kind v0.33.0 go1.26.7 linux/amd64
+$ kubectl version --client
+Client Version: v1.37.3
+Kustomize Version: v5.8.1
+
+$ kind create cluster --name devops --config k8s/kind/kind-config.yaml
+Creating cluster "devops" ...
+ • Ensuring node image (kindest/node:v1.37.0) 🖼️  ...
+ ✓ Ensuring node image (kindest/node:v1.37.0) 🖼️
+ • Preparing nodes 📦   ...
+ ✓ Preparing nodes 📦 
+ • Writing configuration 📜  ...
+ ✓ Writing configuration 📜
+ • Starting control-plane 🕹️  ...
+ ✓ Starting control-plane 🕹️
+ • Installing CNI 🔌  ...
+ ✓ Installing CNI 🔌
+ • Installing StorageClass 💾  ...
+ ✓ Installing StorageClass 💾
+Set kubectl context to "kind-devops"
+You can now use your cluster with:
+
+kubectl cluster-info --context kind-devops
+
+Have a question, bug, or feature request? Let us know! https://kind.sigs.k8s.io/#community 🙂
+
+$ kubectl get nodes -o wide
+NAME                   STATUS     ROLES           AGE   VERSION   INTERNAL-IP   EXTERNAL-IP   OS-IMAGE                       KERNEL-VERSION             CONTAINER-RUNTIME
+devops-control-plane   NotReady   control-plane   7s    v1.37.0   172.19.0.2    <none>        Debian GNU/Linux 13 (trixie)   7.0.0-44-generic (amd64)   containerd://2.3.4
+
+$ kubectl wait --for=condition=Ready node --all
+$ kubectl get nodes
+NAME                   STATUS   ROLES           AGE   VERSION
+devops-control-plane   Ready    control-plane   29s   v1.37.0

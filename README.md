@@ -16,7 +16,7 @@ Prometheus / Grafana / Loki / Alloy / Node Exporter / cAdvisor stack.
 | 3 | Health script, systemd timer, PR CI | Done |
 | 4 | AWS infrastructure with Terraform | Done; staging applied, tested and destroyed; production plan only |
 | 5 | CD, deployment, smoke test, rollback | Done |
-| 6 | Kubernetes (kind) | Not started |
+| 6 | Kubernetes (kind) | Done |
 | 7 | Final documentation and cleanup | Not started |
 
 ## Table of contents
@@ -69,6 +69,7 @@ flowchart LR
     end
     scripts["scripts/<br/>ssm-run.sh, deploy.sh,<br/>rollback.sh"]
     mon["monitoring/ +<br/>docker-compose.yml<br/>Prometheus, Grafana, Loki"]
+    k8s["k8s/<br/>kind: Deployment, HPA,<br/>Ingress (Kustomize)"]
     health["scripts/system_health.sh<br/>+ systemd timer"]
 
     app --> prci
@@ -79,6 +80,7 @@ flowchart LR
     cd -->|uses| scripts
     scripts -->|SSM Run Command| infra
     app -.->|metrics, logs| mon
+    docker -->|kind load| k8s
 ```
 
 Every file, with what it is for:
@@ -119,6 +121,16 @@ Every file, with what it is for:
 │   ├── deploy.sh                     instance side: pull, swap, smoke test, automatic rollback
 │   └── rollback.sh                   manual rollback to the previous tag
 │
+├── k8s/                              Kubernetes on kind (kubectl apply -k k8s/)
+│   ├── kustomization.yaml            resource list and the image tag
+│   ├── namespace.yaml                namespace with Pod Security "restricted"
+│   ├── configmap.yaml                non-secret settings
+│   ├── deployment.yaml               2 replicas, rolling update, probes, limits, non-root
+│   ├── service.yaml, ingress.yaml    ClusterIP Service, ingress-nginx Ingress
+│   ├── hpa.yaml                      CPU autoscaling, 2 to 5 pods
+│   ├── secret.example.yaml           shape of the Secret only (the value is never in git)
+│   └── kind/kind-config.yaml         one-node cluster, Ingress on localhost:8081
+│
 ├── .github/
 │   ├── workflows/
 │   │   ├── pr-ci.yml                 4 required checks on every pull request
@@ -140,7 +152,7 @@ Every file, with what it is for:
     └── iam/operator-policy.json      permissions of the human operator who runs Terraform
 ```
 
-Files that are never committed: `.env`, `*.tfstate`, `*.tfplan`, `.terraform/`
+Files that are never committed: `.env`, `.env.k8s`, `*.tfstate`, `*.tfplan`, `.terraform/`
 (see [`.gitignore`](.gitignore)).
 
 ## 4. Prerequisites and running locally
@@ -704,8 +716,161 @@ production role, whatever its code says.
 
 ## 10. Kubernetes deployment
 
-<!-- TODO(Phase 6): kind cluster, add-ons, Secret approach, apply, rolling update and rollback
-     commands with output, EKS production differences. -->
+The same image runs on a local [kind](https://kind.sigs.k8s.io/) cluster, defined with plain
+YAML and Kustomize in [`k8s/`](k8s). Tested with kind v0.33.0 (Kubernetes v1.37.0),
+kubectl v1.37.3, ingress-nginx controller-v1.15.1 and metrics-server v0.9.1.
+
+```
+curl localhost:8081 ──► kind port mapping ──► ingress-nginx ──► Service app (ClusterIP)
+                                                                      │
+                          HPA (CPU, 2-5 pods) ──scales──► Deployment app: 2+ pods, non-root
+                                  ▲                                   ▲
+                           metrics-server                ConfigMap app-config + Secret app-secret
+```
+
+| File | What it defines |
+|---|---|
+| [`kind/kind-config.yaml`](k8s/kind/kind-config.yaml) | one node labelled for ingress, host port **8081** → node port 80 (80 is often taken on a laptop) |
+| [`namespace.yaml`](k8s/namespace.yaml) | namespace with Pod Security **restricted** enforced: a pod that could run as root is rejected |
+| [`configmap.yaml`](k8s/configmap.yaml) | `ENVIRONMENT=kind`, `LOG_LEVEL`, `PORT`. Fault injection is never set |
+| [`deployment.yaml`](k8s/deployment.yaml) | 2 replicas, rolling update, probes, requests and limits, security context, Secret reference |
+| [`service.yaml`](k8s/service.yaml), [`ingress.yaml`](k8s/ingress.yaml) | ClusterIP Service on port 80, Ingress for every host and `/` |
+| [`hpa.yaml`](k8s/hpa.yaml) | CPU autoscaling, 2 to 5 pods at 70 % of the CPU request |
+| [`kustomization.yaml`](k8s/kustomization.yaml) | the resource list and the **image tag** (`1.0.3`); the only place a release changes |
+| [`secret.example.yaml`](k8s/secret.example.yaml) | the Secret's shape only, not applied, no value |
+
+**Deployment details**
+
+- **Rolling update without lost requests**: `maxSurge: 1`, `maxUnavailable: 0` (a new pod
+  must be ready before an old one goes), `minReadySeconds: 5`.
+- **Probes on `/health`**: a startup probe (up to 30 s to start), readiness (not ready =
+  no traffic) and liveness (stuck = restart).
+- **Clean shutdown**: a `preStop` sleep of 5 s lets ingress-nginx and the Service drop the
+  pod before it gets SIGTERM; the app then finishes open requests within 8 s, well inside
+  `terminationGracePeriodSeconds: 30`. The kubelet does the sleep itself, because the
+  distroless image has no shell and no `sleep` binary.
+- **Resources**: requests `100m` CPU / `96Mi`, limits `500m` / `256Mi`. One pod uses about
+  5m CPU and 38Mi when idle.
+- **Security context**: `runAsNonRoot`, user and group 65532, read-only root filesystem
+  (only `/tmp` is a small `emptyDir`), no privilege escalation, all capabilities dropped,
+  seccomp `RuntimeDefault`, no service account token (the app never calls the API).
+
+**Secret approach.** The app has no real secret, so the Deployment shows the pattern with a
+harmless `DEMO_SECRET_VALUE`, which the app neither reads nor logs. The value is generated
+at deploy time into the git-ignored `.env.k8s` and loaded with `kubectl create secret`;
+**no Secret value is in git**, and `kustomization.yaml` does not list a Secret. If the Secret
+is missing, the pod stops with `CreateContainerConfigError`, so the mistake is visible
+at once. Kubernetes Secrets are only base64 in etcd; in production the value would come
+from AWS Secrets Manager (see "On EKS" below).
+
+### Run it
+
+```bash
+# 1. Cluster and add-ons (pinned versions)
+kind create cluster --name devops --config k8s/kind/kind-config.yaml
+kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.15.1/deploy/static/provider/kind/deploy.yaml
+kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.9.1/components.yaml
+# kind kubelets use self-signed certificates
+kubectl -n kube-system patch deployment metrics-server --type=json \
+  -p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+
+# 2. Image: built locally and copied into the node, no registry needed
+docker build --build-arg APP_VERSION=1.0.3 -t devops-assessment:1.0.3 .
+kind load docker-image devops-assessment:1.0.3 --name devops
+
+# 3. Secret (value never written to git), then everything else
+kubectl apply -f k8s/namespace.yaml
+echo "DEMO_SECRET_VALUE=$(openssl rand -hex 16)" > .env.k8s
+kubectl -n devops-assessment create secret generic app-secret --from-env-file=.env.k8s
+kubectl apply -k k8s/
+kubectl -n devops-assessment rollout status deployment/app
+curl -s http://localhost:8081/
+# {"message":"Hello from DevOps Task!","status":"running","version":"1.0.3"}
+
+# Clean up
+kind delete cluster --name devops
+```
+
+Output: [cluster](docs/evidence/p6-cluster.txt), [add-ons](docs/evidence/p6-addons.txt),
+[Secret](docs/evidence/p6-secret-created.txt) (value not printed),
+[apply and checks](docs/evidence/p6-apply-verify.txt) (2 pods ready, the pod's security
+context, Secret reference and probes, HPA reading `cpu: 5%/70%`).
+
+### Autoscaling
+
+A pod in the `default` namespace ran six parallel `curl` loops against the Service
+([`p6-hpa-scale.txt`](docs/evidence/p6-hpa-scale.txt)):
+
+```
+15:31:53  cpu: 5%/70%    replicas=2
+15:32:08  cpu: 162%/70%  replicas=2
+15:32:23  cpu: 378%/70%  replicas=5     <- scaled up within 30 s
+...       load stopped at 15:35
+15:38:13  cpu: 5%/70%    replicas=5     <- waits for the 120 s scale-down window
+15:38:33  cpu: 5%/70%    replicas=2
+```
+
+### Zero-downtime rolling update
+
+While a loop sent a request through the Ingress every 0.1 s, the Deployment moved from
+1.0.3 to 1.0.4 (an image built from the same code with `APP_VERSION=1.0.4`, only loaded into
+kind; [`p6-rolling-update.txt`](docs/evidence/p6-rolling-update.txt)):
+
+```console
+$ kubectl -n devops-assessment set image deployment/app app=devops-assessment:1.0.4
+deployment.apps/app image updated
+$ kubectl -n devops-assessment rollout status deployment/app
+Waiting for deployment "app" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "app" rollout to finish: 1 old replicas are pending termination...
+deployment "app" successfully rolled out
+
+# request loop: 520 requests, every one HTTP 200
+    122   HTTP 200  version 1.0.3
+    398   HTTP 200  version 1.0.4
+```
+
+For a real release the tag is changed in `kustomization.yaml` and applied with
+`kubectl apply -k k8s/`; `set image` keeps the committed file at the released version.
+
+### Rollback with `kubectl rollout undo`
+
+Same request loop ([`p6-rollback.txt`](docs/evidence/p6-rollback.txt)):
+
+```console
+$ kubectl -n devops-assessment rollout history deployment/app
+REVISION  CHANGE-CAUSE
+1         <none>
+2         update to 1.0.4
+$ kubectl -n devops-assessment rollout undo deployment/app
+deployment.apps/app rolled back
+$ kubectl -n devops-assessment rollout status deployment/app
+deployment "app" successfully rolled out
+$ curl -s http://localhost:8081/
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.3"}
+
+# request loop: 482 requests, every one HTTP 200
+    359   HTTP 200  version 1.0.3
+    123   HTTP 200  version 1.0.4
+```
+
+`rollout undo` warns that it does not update the `last-applied-configuration` annotation.
+That is fine here because the undo returns to exactly what `kustomization.yaml` says. In a
+team, the lasting fix is a commit that sets the tag back, so the repository and the cluster
+agree again.
+
+### On EKS (production)
+
+| Here (kind) | On EKS |
+|---|---|
+| ingress-nginx on a host port | **AWS Load Balancer Controller**: the Ingress becomes an ALB with an ACM certificate (HTTPS). ingress-nginx is being retired upstream, so the Gateway API is the longer-term choice |
+| Secret from `.env.k8s` with `kubectl` | **AWS Secrets Manager + External Secrets Operator**, envelope encryption of Secrets with KMS |
+| fixed single node | managed node groups with **Karpenter** (or Cluster Autoscaler), so pods added by the HPA get nodes |
+| no cloud permissions | **IRSA / EKS Pod Identity**: each service account gets its own IAM role, no node-wide credentials |
+| `kind load` | images pulled from **ECR** by `sha-` tag (the same images the CD pipeline builds) |
+| one replica set on one node | `topologySpreadConstraints` across availability zones and a **PodDisruptionBudget** (`minAvailable: 1`) so node upgrades never take all pods |
+| open pod network | **NetworkPolicy**: only the ingress controller may reach the app, only Prometheus may scrape it |
+| monitoring with Docker Compose | **kube-prometheus-stack** and Loki installed with Helm, alerts to Alertmanager |
+| `kubectl apply` by hand | GitOps (Argo CD or Flux) or a CD job with a production approval, as in section 8 |
 
 ## 11. Design decisions
 
