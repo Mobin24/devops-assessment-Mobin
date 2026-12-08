@@ -1,0 +1,18 @@
+# Phase 5 — Scenario F: two rollbacks started 3 s apart on the same environment.
+# The job-level concurrency group deploy-staging (cancel-in-progress: false) keeps the second run pending until the first finishes; on the host, deploy.sh also holds a flock.
+# Run 1 (48062319760) rolls back 1.0.3 -> 1.0.1, run 2 (48062335215) then toggles 1.0.1 -> 1.0.3.
+
+== run 48062319760
+job success: started 2026-12-08T12:42:05Z, completed 2026-12-08T12:42:32Z
+[12:42:21] environment=staging action=rollback current=sha-4cf68a39c80d14096fd2f99a81f14c97165fd09b target=sha-243096cc769db94e2c20c4fbe1b2920fe51ad038
+RESULT=success
+
+== run 48062335215
+job success: started 2026-12-08T12:42:35Z, completed 2026-12-08T12:42:58Z
+[12:42:45] environment=staging action=rollback current=sha-243096cc769db94e2c20c4fbe1b2920fe51ad038 target=sha-4cf68a39c80d14096fd2f99a81f14c97165fd09b
+RESULT=success
+
+Status seen 12 s after starting both: run 48062319760 in_progress, run 48062335215 pending.
+
+$ curl -s http://<staging-ip>/
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.3"}

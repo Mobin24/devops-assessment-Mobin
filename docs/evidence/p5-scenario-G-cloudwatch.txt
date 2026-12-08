@@ -1,0 +1,36 @@
+# Phase 5 — Scenario G: container logs in CloudWatch Logs (2026-12-08T12:43:40Z).
+
+$ aws logs describe-log-groups --log-group-name-prefix /devops-assessment/
+[
+    {
+        "name": "/devops-assessment/staging",
+        "retentionDays": 7
+    }
+]
+
+$ aws logs describe-log-streams --log-group-name /devops-assessment/staging
+[
+    {
+        "stream": "app",
+        "last": 1796731722152
+    }
+]
+
+$ aws logs filter-log-events --log-group-name /devops-assessment/staging --filter-pattern '{ $.message = "Started server process*" }'   # every container start: first boot, 1.0.1, 1.0.2 attempt, 1.0.3, two rollbacks
+{"timestamp": "2026-12-08T11:59:57.624Z", "level": "info", "logger": "uvicorn.error", "message": "Started server process [1]"}
+{"timestamp": "2026-12-08T12:26:54.532Z", "level": "info", "logger": "uvicorn.error", "message": "Started server process [1]"}
+{"timestamp": "2026-12-08T12:37:37.269Z", "level": "info", "logger": "uvicorn.error", "message": "Started server process [1]"}
+{"timestamp": "2026-12-08T12:41:24.098Z", "level": "info", "logger": "uvicorn.error", "message": "Started server process [1]"}
+{"timestamp": "2026-12-08T12:42:24.006Z", "level": "info", "logger": "uvicorn.error", "message": "Started server process [1]"}
+{"timestamp": "2026-12-08T12:42:48.767Z", "level": "info", "logger": "uvicorn.error", "message": "Started server process [1]"}
+
+$ aws logs filter-log-events ... ConfigError (the 1.0.2 crash from scenario D)
+app.config.ConfigError: FEATURE_FLAGS_URL is required in staging and production
+    raise ConfigError("FEATURE_FLAGS_URL is required in staging and production")
+
+$ aws logs tail /devops-assessment/staging --since 5m | tail -5
+2026-12-08T12:42:48.768000+00:00 app {"timestamp": "2026-12-08T12:42:48.768Z", "level": "info", "logger": "app", "message": "application startup", "version": "1.0.3", "environment": "staging"}
+2026-12-08T12:42:48.768000+00:00 app {"timestamp": "2026-12-08T12:42:48.768Z", "level": "info", "logger": "uvicorn.error", "message": "Application startup complete."}
+2026-12-08T12:42:48.769000+00:00 app {"timestamp": "2026-12-08T12:42:48.768Z", "level": "info", "logger": "uvicorn.error", "message": "Uvicorn running on http://0.0.0.0:8080 (Press CTRL+C to quit)"}
+2026-12-08T12:43:12.089000+00:00 app {"timestamp": "2026-12-08T12:43:12.088Z", "level": "info", "logger": "app.request", "message": "request", "method": "GET", "path": "/", "route": "/", "status": 200, "latency_ms": 1.42}
+2026-12-08T12:43:39.888000+00:00 app {"timestamp": "2026-12-08T12:43:39.888Z", "level": "info", "logger": "app.request", "message": "request", "method": "GET", "path": "/", "route": "/", "status": 200, "latency_ms": 1.01}
