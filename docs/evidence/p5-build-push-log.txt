@@ -1,0 +1,60 @@
+# Phase 5 — first build-push (workflow_dispatch action=build), run 48052950559, 2026-12-08T11:49:25Z. Account ID masked.
+# https://github.com/Mobin24/devops-assessment-Mobin/actions/runs/48052950559
+
+## Tag decision and platforms (from the run log)
+ * [new ref]         b230bc09143010cf84188daaf58dd9477a2da5ef -> origin/main
+##[group]Run digest_of() {
+  SHA_TAG: sha-b230bc09143010cf84188daaf58dd9477a2da5ef
+  VERSION: 1.0.0
+sha-b230bc09143010cf84188daaf58dd9477a2da5ef -> missing
+1.0.0 -> missing
+Decision: build
+ Name: runnervmdxvd2
+ Name: runnervmdxvd2
+Name:          builder-25779146-a82d-4314-b427-57071c119efc
+Name:                  builder-25779146-a82d-4314-b427-57071c119efc0
+  tags: ************.dkr.ecr.ap-southeast-1.amazonaws.com/devops-assessment:sha-b230bc09143010cf84188daaf58dd9477a2da5ef
+************.dkr.ecr.ap-southeast-1.amazonaws.com/devops-assessment:1.0.0
+  build-args: APP_VERSION=1.0.0
+ Name: runnervmdxvd2
+[command]/usr/bin/docker buildx build --build-arg APP_VERSION=1.0.0 --cache-from type=gha,scope=main --cache-to type=gha,scope=main,mode=max --iidfile /home/runner/work/_temp/docker-actions-toolkit-4k7kw6/build-iidfile-3ceeee849f.txt --platform linux/amd64,linux/arm64 --attest type=provenance,disabled=true --tag ************.dkr.ecr.ap-southeast-1.amazonaws.com/devops-assessment:sha-b230bc09143010cf84188daaf58dd9477a2da5ef --tag ************.dkr.ecr.ap-southeast-1.amazonaws.com/devops-assessment:1.0.0 --metadata-file /home/runner/work/_temp/docker-actions-toolkit-4k7kw6/build-metadata-df6d490c22.json --push .
+#30 pushing manifest for ************.dkr.ecr.ap-southeast-1.amazonaws.com/devops-assessment:sha-b230bc09143010cf84188daaf58dd9477a2da5ef@sha256:05d74b276513fa7f784344d4569375d20189f01dc799dee5f3098df04b3f5ae5
+#30 pushing manifest for ************.dkr.ecr.ap-southeast-1.amazonaws.com/devops-assessment:sha-b230bc09143010cf84188daaf58dd9477a2da5ef@sha256:05d74b276513fa7f784344d4569375d20189f01dc799dee5f3098df04b3f5ae5 2.0s done
+#30 pushing manifest for ************.dkr.ecr.ap-southeast-1.amazonaws.com/devops-assessment:1.0.0@sha256:05d74b276513fa7f784344d4569375d20189f01dc799dee5f3098df04b3f5ae5
+#30 pushing manifest for ************.dkr.ecr.ap-southeast-1.amazonaws.com/devops-assessment:1.0.0@sha256:05d74b276513fa7f784344d4569375d20189f01dc799dee5f3098df04b3f5ae5 0.9s done
+        "uri": "pkg:docker/python@3.11-slim-bookworm?digest=sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1&platform=linux%2Famd64",
+        "digest": {
+        "uri": "pkg:docker/gcr.io/distroless/python3-debian12@nonroot?digest=sha256:7d1042ce588ab97019fe95c24ffca7bc5a82ccdac572511d5e09bda4435c89c5&platform=linux%2Famd64",
+        "digest": {
+          "build-arg:APP_VERSION": "1.0.0"
+              "build-arg:APP_VERSION": "1.0.0",
+              "type": "User",
+            "type": "User",
+        "uri": "pkg:docker/python@3.11-slim-bookworm?digest=sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1&platform=linux%2Farm64",
+        "digest": {
+
+## $ aws ecr describe-images --repository-name devops-assessment
+[
+    {
+        "tags": null,
+        "type": "application/vnd.oci.image.manifest.v1+json",
+        "sizeMB": 25063935
+    },
+    {
+        "tags": null,
+        "type": "application/vnd.oci.image.manifest.v1+json",
+        "sizeMB": 25536517
+    },
+    {
+        "tags": [
+            "sha-b230bc09143010cf84188daaf58dd9477a2da5ef",
+            "1.0.0"
+        ],
+        "type": "application/vnd.oci.image.index.v1+json",
+        "sizeMB": 25536517
+    }
+]
+
+## Platforms in the pushed manifest list (docker buildx imagetools inspect)
+  Platform:  linux/amd64
+  Platform:  linux/arm64
