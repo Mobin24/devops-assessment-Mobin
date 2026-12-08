@@ -1,0 +1,48 @@
+# Keeps every pinned version up to date: actions pinned by commit SHA, base images pinned
+# by digest, Python packages pinned to exact versions, Terraform providers and the
+# monitoring images. Updates are grouped per ecosystem so there is one PR a week each.
+# A PR that changes the image (Dockerfile, requirements.txt) fails the "VERSION bumped"
+# check until a person bumps VERSION: a new image is a new release, on purpose.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      base-images:
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns: ["*"]
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      monitoring-images:
+        patterns: ["*"]
+
+  - package-ecosystem: terraform
+    directories:
+      - /terraform/bootstrap
+      - /terraform/infra
+    schedule:
+      interval: weekly
+    groups:
+      terraform-providers:
+        patterns: ["*"]

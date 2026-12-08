@@ -192,6 +192,9 @@ Every file, with what it is for:
 │   ├── workflows/
 │   │   ├── pr-ci.yml                 4 required checks on every pull request
 │   │   └── cd-main.yml               build multi-arch image, push to ECR, deploy, rollback
+│   ├── dependabot.yml                weekly updates for actions, base images, Python,
+│   │                                 Compose images and Terraform providers
+│   ├── CODEOWNERS                    review is requested on every change
 │   └── pull_request_template.md
 │
 ├── terraform/
@@ -207,6 +210,10 @@ Every file, with what it is for:
     │                                 (p0b-…, p1-…, … p5-…: one prefix per phase)
     ├── screenshots/                  dashboards, alerts, CI runs, deploys, CloudWatch
     └── iam/operator-policy.json      permissions of the human operator who runs Terraform
+
+CHANGELOG.md                          what changed in each release (1.0.0 to 1.0.3)
+SECURITY.md                           how to report a vulnerability
+LICENSE                               MIT
 ```
 
 Files that are never committed: `.env`, `.env.k8s`, `*.tfstate`, `*.tfplan`, `.terraform/`
@@ -980,6 +987,9 @@ agree again.
   on push.
 - GitHub Actions pinned to commit SHAs, CI tool images pinned to digests, Python
   dependencies pinned to exact versions, Terraform providers locked with hashes.
+- Dependabot ([`.github/dependabot.yml`](.github/dependabot.yml)) opens a weekly PR per
+  ecosystem to move those pins forward, so pinning does not mean falling behind on fixes.
+  Every such PR goes through the same four checks.
 
 **IAM, least privilege** (details in section 13, live proof in section 14)
 
