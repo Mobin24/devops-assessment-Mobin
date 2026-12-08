@@ -234,6 +234,10 @@ services:
       - /dev/disk/:/dev/disk:ro
     devices:
       - /dev/kmsg   # kernel log, for OOM kill events
+    # Tested: every metric works with all capabilities dropped. SYSLOG is the only one
+    # added back, because reading /dev/kmsg (OOM events) needs it when dmesg_restrict=1.
+    cap_drop: [ALL]
+    cap_add: [SYSLOG]
     networks:
       - monitoring
     restart: unless-stopped
