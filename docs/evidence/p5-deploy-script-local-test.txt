@@ -1,0 +1,113 @@
+# Phase 5 — scripts/deploy.sh tested locally before any AWS deploy
+#
+# Harness: a docker:28-cli container (bash, curl, flock added) with the host Docker socket,
+# --network host, and a temporary /opt/app holding app.env + state, the same layout user
+# data creates on EC2. ECR is replaced by a small "docker" wrapper whose "pull" re-creates
+# the tag from a local image (unknown tags fail like a missing ECR tag).
+#   sha-aaaa…, sha-bbbb…  the real app image (two releases)
+#   sha-cccc…             broken release: the app exits on start ("boom: broken release")
+#   sha-dddd…             tag that does not exist in the registry
+# The registry name uses the placeholder account 111122223333.
+
+
+=================== 1 first deploy GOOD
+  [11:30:28] starting sha-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  [11:30:31] smoke test passed (attempt 2)
+  RESULT=success
+  IMAGE_TAG=sha-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  exit=0
+  state: current=sha-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa previous=-
+  serving: {"status":"ok"}
+
+=================== 2 deploy GOOD2
+  [11:30:35] starting sha-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  [11:30:38] smoke test passed (attempt 2)
+  RESULT=success
+  IMAGE_TAG=sha-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  exit=0
+  state: current=sha-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb previous=sha-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  serving: {"status":"ok"}
+
+=================== 3 deploy BAD -> automatic rollback
+  [11:30:42] starting sha-cccccccccccccccccccccccccccccccccccccccc
+      boom: broken release
+  [11:30:43] restoring sha-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  [11:30:46] smoke test passed (attempt 2)
+  [11:30:46] rolled back to sha-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; sha-cccccccccccccccccccccccccccccccccccccccc is NOT deployed
+  RESULT=rolled_back
+  IMAGE_TAG=sha-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  exit=1
+  state: current=sha-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb previous=sha-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  serving: {"status":"ok"}
+
+=================== 4 manual rollback
+  [11:30:50] starting sha-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  [11:30:53] smoke test passed (attempt 2)
+  RESULT=success
+  IMAGE_TAG=sha-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  exit=0
+  state: current=sha-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa previous=sha-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  serving: {"status":"ok"}
+
+=================== 5 rollback again (toggle back)
+  [11:30:57] starting sha-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  [11:31:00] smoke test passed (attempt 2)
+  RESULT=success
+  IMAGE_TAG=sha-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  exit=0
+  state: current=sha-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb previous=sha-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  serving: {"status":"ok"}
+
+=================== 6 same tag again
+  [11:31:04] starting sha-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  [11:31:07] smoke test passed (attempt 2)
+  RESULT=success
+  IMAGE_TAG=sha-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  exit=0
+  state: current=sha-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa previous=sha-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  serving: {"status":"ok"}
+
+=================== 6b tag missing in registry
+  [ERROR] could not pull sha-dddddddddddddddddddddddddddddddddddddddd from ECR; nothing was changed, sha-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa keeps running
+  RESULT=error
+  exit=2
+  state: current=sha-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa previous=sha-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  serving: {"status":"ok"}
+
+=================== 7 invalid tag
+  [ERROR] image tag must be sha- followed by 40 hex characters, got 'sha-123'
+  RESULT=error
+  exit=2
+  [ERROR] image tag must be sha- followed by 40 hex characters, got 'sha-$(id)'
+  RESULT=error
+  exit=2
+  [ERROR] usage: deploy.sh deploy sha-<40 hex> | deploy.sh rollback
+  RESULT=error
+  exit=2
+
+=================== 8 fresh host, first deploy BAD
+  [11:31:10] starting sha-cccccccccccccccccccccccccccccccccccccccc
+      boom: broken release
+  [11:31:11] first deployment failed and there is no previous version to restore
+  RESULT=failed
+  IMAGE_TAG=none
+  exit=1
+  state: current=- previous=-
+  serving: DOWN
+
+=================== 9 rollback with nothing recorded
+  [ERROR] no previous tag recorded, nothing to roll back to
+  RESULT=error
+  exit=2
+
+=================== 10 deploy the tag that is already running
+RESULT=success
+=================== 11 two deploys at the same time (lock)
+first:
+  [11:31:33] starting sha-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  RESULT=success
+second:
+  [11:31:40] starting sha-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  RESULT=success
+final: current=sha-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa previous=sha-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+deploytest Up 5 seconds (health: starting)
