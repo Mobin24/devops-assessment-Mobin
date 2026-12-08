@@ -1,0 +1,61 @@
+# Phase 1 / step 2.9 - run locally and call the endpoints
+# Captured: 2026-12-08T06:40:53Z
+# Started with: ENVIRONMENT=local APP_VERSION=1.0.0 PORT=8080 python -m app.main
+
+$ curl -s localhost:8080/
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.0"}
+
+$ curl -s localhost:8080/health
+{"status":"ok"}
+
+$ curl -s -o /dev/null -w "%{http_code}" localhost:8080/does-not-exist
+404
+
+$ curl -s localhost:8080/metrics | grep -E "^(# (HELP|TYPE) )?(http_|app_info)" | grep -v "_bucket"
+# HELP http_requests_total Total HTTP requests handled, by method, route template and status code.
+# TYPE http_requests_total counter
+http_requests_total{method="GET",route="/",status="200"} 1.0
+http_requests_total{method="GET",route="/health",status="200"} 1.0
+http_requests_total{method="GET",route="unmatched",status="404"} 1.0
+# HELP http_request_errors_total Total HTTP requests that ended with a 5xx status.
+# TYPE http_request_errors_total counter
+# HELP http_request_duration_seconds HTTP request latency in seconds, by method and route template.
+# TYPE http_request_duration_seconds histogram
+http_request_duration_seconds_count{method="GET",route="/"} 1.0
+http_request_duration_seconds_sum{method="GET",route="/"} 0.00674626799991529
+http_request_duration_seconds_count{method="GET",route="/health"} 1.0
+http_request_duration_seconds_sum{method="GET",route="/health"} 0.0030091219996393193
+http_request_duration_seconds_count{method="GET",route="unmatched"} 1.0
+http_request_duration_seconds_sum{method="GET",route="unmatched"} 0.0007922820004750974
+# HELP app_info Static application information.
+# TYPE app_info gauge
+app_info{environment="local",version="1.0.0"} 1.0
+$ curl -s localhost:8080/metrics | grep "_bucket" | grep "route=\"/\""
+http_request_duration_seconds_bucket{le="0.005",method="GET",route="/"} 0.0
+http_request_duration_seconds_bucket{le="0.01",method="GET",route="/"} 1.0
+http_request_duration_seconds_bucket{le="0.025",method="GET",route="/"} 1.0
+http_request_duration_seconds_bucket{le="0.05",method="GET",route="/"} 1.0
+http_request_duration_seconds_bucket{le="0.1",method="GET",route="/"} 1.0
+http_request_duration_seconds_bucket{le="0.25",method="GET",route="/"} 1.0
+http_request_duration_seconds_bucket{le="0.5",method="GET",route="/"} 1.0
+http_request_duration_seconds_bucket{le="1.0",method="GET",route="/"} 1.0
+http_request_duration_seconds_bucket{le="2.5",method="GET",route="/"} 1.0
+http_request_duration_seconds_bucket{le="5.0",method="GET",route="/"} 1.0
+http_request_duration_seconds_bucket{le="10.0",method="GET",route="/"} 1.0
+http_request_duration_seconds_bucket{le="+Inf",method="GET",route="/"} 1.0
+
+$ kill -TERM <pid>   # process alive afterwards? -> no
+
+# Application stdout (one JSON object per line):
+{"timestamp": "2026-12-08T06:40:51.752Z", "level": "info", "logger": "uvicorn.error", "message": "Started server process [37252]"}
+{"timestamp": "2026-12-08T06:40:51.753Z", "level": "info", "logger": "uvicorn.error", "message": "Waiting for application startup."}
+{"timestamp": "2026-12-08T06:40:51.753Z", "level": "info", "logger": "app", "message": "application startup", "version": "1.0.0", "environment": "local"}
+{"timestamp": "2026-12-08T06:40:51.753Z", "level": "info", "logger": "uvicorn.error", "message": "Application startup complete."}
+{"timestamp": "2026-12-08T06:40:51.753Z", "level": "info", "logger": "uvicorn.error", "message": "Uvicorn running on http://0.0.0.0:8080 (Press CTRL+C to quit)"}
+{"timestamp": "2026-12-08T06:40:53.597Z", "level": "info", "logger": "app.request", "message": "request", "method": "GET", "path": "/", "route": "/", "status": 200, "latency_ms": 6.75}
+{"timestamp": "2026-12-08T06:40:53.627Z", "level": "info", "logger": "app.request", "message": "request", "method": "GET", "path": "/does-not-exist", "route": "unmatched", "status": 404, "latency_ms": 0.79}
+{"timestamp": "2026-12-08T06:40:53.671Z", "level": "info", "logger": "uvicorn.error", "message": "Shutting down"}
+{"timestamp": "2026-12-08T06:40:53.772Z", "level": "info", "logger": "uvicorn.error", "message": "Waiting for application shutdown."}
+{"timestamp": "2026-12-08T06:40:53.773Z", "level": "info", "logger": "app", "message": "application shutdown complete"}
+{"timestamp": "2026-12-08T06:40:53.773Z", "level": "info", "logger": "uvicorn.error", "message": "Application shutdown complete."}
+{"timestamp": "2026-12-08T06:40:53.774Z", "level": "info", "logger": "uvicorn.error", "message": "Finished server process [37252]"}
