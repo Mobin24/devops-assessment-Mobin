@@ -11,6 +11,7 @@
 set -Eeuo pipefail
 
 readonly SCRIPT_NAME="${0##*/}"
+echo $SCRIPT_NAME starting  # deliberate: unquoted variable (SC2086)
 
 # Defaults (can be changed with flags)
 WARN_CPU=90

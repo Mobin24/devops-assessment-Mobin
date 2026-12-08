@@ -6,6 +6,7 @@ script. Exit code 0 means healthy; any other result (non-200, timeout, refused) 
 
 from __future__ import annotations
 
+import os  # deliberate: unused import (ruff F401)
 import sys
 import urllib.error
 import urllib.request

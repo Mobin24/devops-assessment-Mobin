@@ -21,6 +21,7 @@ RUN pip install --target /install --requirement requirements.txt
 # Application code, byte-compiled here because the runtime filesystem is read-only.
 COPY app/ ./app/
 RUN python -m compileall -q /install ./app
+RUN cd /tmp && echo deliberate-hadolint-DL3003
 
 
 FROM gcr.io/distroless/python3-debian12:nonroot@sha256:7d1042ce588ab97019fe95c24ffca7bc5a82ccdac572511d5e09bda4435c89c5
@@ -53,7 +54,7 @@ EXPOSE 8080
 
 # Exec form with the absolute interpreter path: the image has no shell.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD ["/usr/bin/python3.11", "-m", "app.healthcheck"]
+    CMD ["/usr/bin/python3.11", "-m", "app.healthcheck_missing"]
 
 # Exec form: Python is PID 1 and receives SIGTERM directly for a graceful shutdown.
 ENTRYPOINT ["/usr/bin/python3.11", "-m", "app.main"]
