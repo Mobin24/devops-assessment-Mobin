@@ -1,0 +1,71 @@
+# Four alerting rules. Thresholds and `for` durations are starting points chosen from the
+# signal's nature; they should be tuned after observing real traffic (see README).
+
+groups:
+  - name: app
+    rules:
+      - alert: AppDown
+        # The scrape itself failing is the most direct signal that the service is gone.
+        expr: up{job="app"} == 0
+        # 1m = 4 failed scrapes at 15s: long enough to ignore a single slow scrape or a
+        # quick restart, short enough to page within about a minute of a real outage.
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "App target {{ $labels.instance }} is down"
+          description: "Prometheus has failed to scrape the app for more than 1 minute."
+
+      - alert: HighErrorRate
+        # Share of user requests that failed with 5xx over 5 minutes. Health checks and
+        # scrapes are excluded so they do not dilute the ratio. The second condition
+        # ignores near-idle periods, where one failed request would be a large percentage.
+        expr: |
+          (
+            sum(rate(http_request_errors_total{job="app", route!~"/health|/metrics"}[5m]))
+            /
+            sum(rate(http_requests_total{job="app", route!~"/health|/metrics"}[5m]))
+          ) > 0.05
+          and
+          sum(rate(http_requests_total{job="app", route!~"/health|/metrics"}[5m])) > 0.1
+        # 5% sustained for 5m: a real regression stays above it, a one-off blip does not.
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 5% of requests are failing"
+          description: "5xx ratio is {{ $value | humanizePercentage }} over the last 5 minutes."
+
+  - name: infrastructure
+    rules:
+      - alert: HostDiskUsageHigh
+        # Real data filesystems only. Pseudo filesystems and the small EFI/boot partitions
+        # are excluded: they sit near-full by design and change only on kernel updates.
+        expr: |
+          (
+            1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|nsfs|vfat", mountpoint!~"/boot.*"}
+              / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|nsfs|vfat", mountpoint!~"/boot.*"}
+          ) > 0.80
+        # Disks fill slowly; 10m avoids alerting on short spikes (log rotation, temp
+        # files) while leaving plenty of time to act before 100%.
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Disk {{ $labels.mountpoint }} is over 80% full"
+          description: "{{ $labels.mountpoint }} on {{ $labels.instance }} is {{ $value | humanizePercentage }} used."
+
+      - alert: ContainerMemoryNearLimit
+        # Working set is what the kernel OOM killer compares with the limit. Containers
+        # without a limit (limit = 0) are excluded to avoid division by zero.
+        expr: |
+          container_memory_working_set_bytes{name!=""}
+            / (container_spec_memory_limit_bytes{name!=""} > 0)
+          > 0.90
+        # 90% for 5m: warns before an OOM kill, but ignores short allocation bursts.
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container {{ $labels.name }} is using over 90% of its memory limit"
+          description: "{{ $labels.name }} is at {{ $value | humanizePercentage }} of its memory limit."
