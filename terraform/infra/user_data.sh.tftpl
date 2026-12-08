@@ -26,10 +26,10 @@ cat > /etc/docker/daemon.json <<'JSON'
 JSON
 systemctl enable --now docker
 
-# --- App settings shared with scripts/deploy.sh and rollback.sh --------------------------
+# --- App settings read by scripts/deploy.sh ------------------------------------------------
 # One file, written once from Terraform variables, so the container name and ports used by
-# the first boot and by every later deploy can never drift apart.
-install -d -m 0755 /opt/app /opt/app/bin
+# the first boot and by every later deploy come from the same place.
+install -d -m 0755 /opt/app
 install -d -m 0700 /opt/app/state /opt/app/docker
 
 cat > /opt/app/app.env <<'ENV'
@@ -50,35 +50,25 @@ cat > /opt/app/docker/config.json <<'JSON'
 { "credHelpers": { "${ecr_registry}": "ecr-login" } }
 JSON
 
-# --- run-app.sh: start one image tag the standard way -------------------------------------
-# Used here and by the deploy and rollback scripts, so the docker run flags live in one place.
-cat > /opt/app/bin/run-app.sh <<'SCRIPT'
-#!/bin/bash
-# Usage: run-app.sh <image-tag>   Replaces the running app container with this tag.
-set -euo pipefail
-tag="$${1:?usage: run-app.sh <image-tag>}"
-set -a; . /opt/app/app.env; set +a
-image="$${ECR_REPOSITORY_URL}:$${tag}"
-docker pull "$image"
-docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
-docker run -d \
-  --name "$CONTAINER_NAME" \
-  --restart unless-stopped \
-  -p "$${HOST_PORT}:$${CONTAINER_PORT}" \
-  -e ENVIRONMENT="$APP_ENVIRONMENT" \
-  --read-only --tmpfs /tmp \
-  --cap-drop ALL --security-opt no-new-privileges:true \
-  --memory 256m --cpus 0.5 \
-  "$image"
-SCRIPT
-chmod 0755 /opt/app/bin/run-app.sh
-
 # --- Optional first start -----------------------------------------------------------------
 # Empty initial_image_tag (the default): the host is only prepared and the first CD run
-# deploys the app. Set it to start a known tag at boot.
+# deploys the app with scripts/deploy.sh. When set, the app starts now, which shows that
+# user data alone can bring the service up. The docker run flags match start_container()
+# in scripts/deploy.sh; the first deploy replaces this container anyway.
 initial_tag="${initial_image_tag}"
 if [ -n "$initial_tag" ]; then
-  /opt/app/bin/run-app.sh "$initial_tag"
+  export DOCKER_CONFIG=/opt/app/docker
+  image="${ecr_repository_url}:$initial_tag"
+  docker pull "$image"
+  docker run -d \
+    --name "${container_name}" \
+    --restart unless-stopped \
+    -p "${host_port}:${container_port}" \
+    -e ENVIRONMENT="${environment}" \
+    --read-only --tmpfs /tmp \
+    --cap-drop ALL --security-opt no-new-privileges:true \
+    --memory 256m --cpus 0.5 \
+    "$image"
   echo "$initial_tag" > /opt/app/state/current_tag
 fi
 
