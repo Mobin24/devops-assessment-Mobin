@@ -81,6 +81,8 @@ jobs:
         run: docker run --rm -i "$HADOLINT_IMAGE" hadolint - < Dockerfile
 
       - name: shellcheck
+        # Runs even if hadolint failed, so one PR run shows every lint problem.
+        if: ${{ !cancelled() }}
         run: |
           shopt -s nullglob
           scripts=(scripts/*.sh)
