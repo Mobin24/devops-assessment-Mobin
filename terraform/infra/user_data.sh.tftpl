@@ -1,0 +1,85 @@
+#!/bin/bash
+# First-boot setup for the ${environment} app host (rendered by Terraform, see ec2.tf).
+# Output goes to /var/log/user-data.log and the console log.
+set -euo pipefail
+exec > >(tee -a /var/log/user-data.log) 2>&1
+echo "user_data start: $(date -u +%FT%TZ)"
+
+# --- Docker and the ECR credential helper -----------------------------------------------
+dnf install -y docker amazon-ecr-credential-helper
+
+# Every container's stdout/stderr goes to CloudWatch Logs. "non-blocking" means a slow
+# CloudWatch never blocks the app; docker logs still works through Docker's local cache.
+mkdir -p /etc/docker
+cat > /etc/docker/daemon.json <<'JSON'
+{
+  "log-driver": "awslogs",
+  "log-opts": {
+    "awslogs-region": "${aws_region}",
+    "awslogs-group": "${log_group_name}",
+    "tag": "{{.Name}}",
+    "mode": "non-blocking",
+    "max-buffer-size": "4m"
+  },
+  "live-restore": true
+}
+JSON
+systemctl enable --now docker
+
+# --- App settings shared with scripts/deploy.sh and rollback.sh --------------------------
+# One file, written once from Terraform variables, so the container name and ports used by
+# the first boot and by every later deploy can never drift apart.
+install -d -m 0755 /opt/app /opt/app/bin
+install -d -m 0700 /opt/app/state /opt/app/docker
+
+cat > /opt/app/app.env <<'ENV'
+AWS_REGION=${aws_region}
+APP_ENVIRONMENT=${environment}
+ECR_REGISTRY=${ecr_registry}
+ECR_REPOSITORY_URL=${ecr_repository_url}
+CONTAINER_NAME=${container_name}
+HOST_PORT=${host_port}
+CONTAINER_PORT=${container_port}
+DOCKER_CONFIG=/opt/app/docker
+ENV
+chmod 0644 /opt/app/app.env
+
+# docker pull authenticates to ECR with the instance role through the credential helper:
+# no docker login, no token that expires after 12 hours.
+cat > /opt/app/docker/config.json <<'JSON'
+{ "credHelpers": { "${ecr_registry}": "ecr-login" } }
+JSON
+
+# --- run-app.sh: start one image tag the standard way -------------------------------------
+# Used here and by the deploy and rollback scripts, so the docker run flags live in one place.
+cat > /opt/app/bin/run-app.sh <<'SCRIPT'
+#!/bin/bash
+# Usage: run-app.sh <image-tag>   Replaces the running app container with this tag.
+set -euo pipefail
+tag="$${1:?usage: run-app.sh <image-tag>}"
+set -a; . /opt/app/app.env; set +a
+image="$${ECR_REPOSITORY_URL}:$${tag}"
+docker pull "$image"
+docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+docker run -d \
+  --name "$CONTAINER_NAME" \
+  --restart unless-stopped \
+  -p "$${HOST_PORT}:$${CONTAINER_PORT}" \
+  -e ENVIRONMENT="$APP_ENVIRONMENT" \
+  --read-only --tmpfs /tmp \
+  --cap-drop ALL --security-opt no-new-privileges:true \
+  --memory 256m --cpus 0.5 \
+  "$image"
+SCRIPT
+chmod 0755 /opt/app/bin/run-app.sh
+
+# --- Optional first start -----------------------------------------------------------------
+# Empty initial_image_tag (the default): the host is only prepared and the first CD run
+# deploys the app. Set it to start a known tag at boot.
+initial_tag="${initial_image_tag}"
+if [ -n "$initial_tag" ]; then
+  /opt/app/bin/run-app.sh "$initial_tag"
+  echo "$initial_tag" > /opt/app/state/current_tag
+fi
+
+echo "user_data done: $(date -u +%FT%TZ)"
