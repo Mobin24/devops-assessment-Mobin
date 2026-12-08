@@ -1,0 +1,36 @@
+# Phase 5 — terraform apply (staging) with initial_image_tag, 2026-12-08T12:00:40Z. Account ID masked.
+$ terraform init -reconfigure -backend-config=envs/staging.backend.hcl
+$ terraform plan -var-file=envs/staging.tfvars -var initial_image_tag=sha-b230bc09143010cf84188daaf58dd9477a2da5ef -out=staging.tfplan
+Plan: 9 to add, 0 to change, 0 to destroy.
+$ terraform apply staging.tfplan
+aws_cloudwatch_log_group.app: Creating...
+aws_iam_role.instance: Creating...
+aws_security_group.app: Creating...
+aws_cloudwatch_log_group.app: Creation complete after 1s [id=/devops-assessment/staging]
+aws_iam_role.instance: Creation complete after 2s [id=devops-assessment-staging-instance]
+aws_iam_instance_profile.instance: Creating...
+aws_iam_role_policy_attachment.ssm_core: Creating...
+aws_iam_role_policy.instance: Creating...
+aws_security_group.app: Creation complete after 2s [id=sg-023fb8f3c0d357f9b]
+aws_vpc_security_group_egress_rule.https: Creating...
+aws_vpc_security_group_ingress_rule.app["0.0.0.0/0"]: Creating...
+aws_vpc_security_group_ingress_rule.app["0.0.0.0/0"]: Creation complete after 1s [id=sgr-065d19d42212b6e1d]
+aws_vpc_security_group_egress_rule.https: Creation complete after 1s [id=sgr-06a893e4e6f9c1cf3]
+aws_iam_role_policy_attachment.ssm_core: Creation complete after 1s [id=devops-assessment-staging-instance/arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore]
+aws_iam_role_policy.instance: Creation complete after 2s [id=devops-assessment-staging-instance:app-runtime]
+aws_iam_instance_profile.instance: Creation complete after 8s [id=devops-assessment-staging-instance]
+aws_instance.app: Creating...
+aws_instance.app: Still creating... [00m10s elapsed]
+aws_instance.app: Creation complete after 14s [id=i-07a09f3d3d3d21ff1]
+
+Apply complete! Resources: 9 added, 0 changed, 0 destroyed.
+
+Outputs:
+
+app_url = "http://ec2-52-77-252-168.ap-southeast-1.compute.amazonaws.com"
+environment = "staging"
+instance_id = "i-07a09f3d3d3d21ff1"
+instance_role_name = "devops-assessment-staging-instance"
+log_group_name = "/devops-assessment/staging"
+public_ip = "52.77.252.168"
+security_group_id = "sg-023fb8f3c0d357f9b"
