@@ -20,6 +20,11 @@ updates:
     groups:
       base-images:
         patterns: ["*"]
+    ignore:
+      # The builder's Python must match the distroless runtime (python3.11), so only
+      # digest and patch updates are taken; a Python upgrade changes both images together.
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: pip
     directory: /
