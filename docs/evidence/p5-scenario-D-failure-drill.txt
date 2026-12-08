@@ -1,0 +1,38 @@
+# Phase 5 — Scenario D: failure drill. Release 1.0.2 needs a setting the server does not have; it passes CI, crashes on staging, deploy.sh rolls back to 1.0.1 and the run goes red. Account ID masked.
+# https://github.com/Mobin24/devops-assessment-Mobin/actions/runs/48061340714
+
+success  Build and push image (amd64 + arm64)  (2026-12-08T12:36:19Z -> 2026-12-08T12:37:16Z)
+skipped  Manual rollback (${{ inputs.environment }})  (2026-12-08T12:36:17Z -> 2026-12-08T12:36:16Z)
+failure  Deploy to staging  (2026-12-08T12:37:21Z -> 2026-12-08T12:37:47Z)
+skipped  Deploy to production  (2026-12-08T12:37:48Z -> 2026-12-08T12:37:47Z)
+
+== 1_Deploy to staging
+Sending deploy sha-ce38434c4d46ac484c6f5735de1501024f4a44d5 to devops-assessment/staging
+SSM command: a6d3c3bb-ab29-41cb-97de-dfdd35e236ee
+Waiting for i-07a09f3d3d3d21ff1 ...
+----- i-07a09f3d3d3d21ff1: Failed -----
+[12:37:30] environment=staging action=deploy current=sha-243096cc769db94e2c20c4fbe1b2920fe51ad038 target=sha-ce38434c4d46ac484c6f5735de1501024f4a44d5
+[12:37:30] pulling ***.dkr.ecr.ap-southeast-1.amazonaws.com/devops-assessment:sha-ce38434c4d46ac484c6f5735de1501024f4a44d5
+[12:37:31] starting sha-ce38434c4d46ac484c6f5735de1501024f4a44d5
+[12:37:34] container exited or restarted: the app crashed on start
+[12:37:34] new container failed; last log lines:
+    Traceback (most recent call last):
+        raise ConfigError("FEATURE_FLAGS_URL is required in staging and production")
+    app.config.ConfigError: FEATURE_FLAGS_URL is required in staging and production
+[12:37:35] restoring sha-243096cc769db94e2c20c4fbe1b2920fe51ad038
+[12:37:38] smoke test passed (attempt 2)
+[12:37:38] rolled back to sha-243096cc769db94e2c20c4fbe1b2920fe51ad038; sha-ce38434c4d46ac484c6f5735de1501024f4a44d5 is NOT deployed
+RESULT=rolled_back
+IMAGE_TAG=sha-243096cc769db94e2c20c4fbe1b2920fe51ad038
+PUBLIC_IP=52.77.252.168
+##[error]Process completed with exit code 1.
+
+== 3_Build and push image (amd64 + arm64)
+sha-ce38434c4d46ac484c6f5735de1501024f4a44d5 -> missing
+1.0.2 -> missing
+Decision: build
+  Platform:  linux/amd64
+  Platform:  linux/arm64
+
+$ curl -s http://<staging-ip>/   # right after the run
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.1"}
