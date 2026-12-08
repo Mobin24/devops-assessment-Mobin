@@ -1,0 +1,91 @@
+# Phase 1 / step 2.8 - lint, tests and coverage
+# Captured: 2026-12-08T06:40:50Z  Python: Python 3.11.18
+
+$ ruff check . && ruff format --check .
+All checks passed!
+19 files already formatted
+
+$ pytest -v --cov=app --cov-report=term-missing --cov-report=xml
+============================= test session starts ==============================
+platform linux -- Python 3.11.18, pytest-9.2.0, pluggy-1.7.0 -- .venv/bin/python
+rootdir: /home/mobin/Desktop/task
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.16.0, cov-7.1.0
+collecting ... collected 54 items
+
+tests/test_config.py::test_defaults PASSED                               [  1%]
+tests/test_config.py::test_reads_values_from_environment PASSED          [  3%]
+tests/test_config.py::test_invalid_port_is_rejected[abc] PASSED          [  5%]
+tests/test_config.py::test_invalid_port_is_rejected[0] PASSED            [  7%]
+tests/test_config.py::test_invalid_port_is_rejected[65536] PASSED        [  9%]
+tests/test_config.py::test_invalid_port_is_rejected[-1] PASSED           [ 11%]
+tests/test_config.py::test_invalid_port_is_rejected[80.5] PASSED         [ 12%]
+tests/test_config.py::test_invalid_log_level_is_rejected PASSED          [ 14%]
+tests/test_config.py::test_empty_values_fall_back_to_defaults PASSED     [ 16%]
+tests/test_config.py::test_fault_flag_requires_exact_true[true-True] PASSED [ 18%]
+tests/test_config.py::test_fault_flag_requires_exact_true[TRUE-False] PASSED [ 20%]
+tests/test_config.py::test_fault_flag_requires_exact_true[True-False] PASSED [ 22%]
+tests/test_config.py::test_fault_flag_requires_exact_true[1-False] PASSED [ 24%]
+tests/test_config.py::test_fault_flag_requires_exact_true[yes-False] PASSED [ 25%]
+tests/test_config.py::test_fault_flag_requires_exact_true[-False] PASSED [ 27%]
+tests/test_fault_injection.py::test_f1_injects_500_and_counts_error PASSED [ 29%]
+tests/test_fault_injection.py::test_f2_no_header_returns_200 PASSED      [ 31%]
+tests/test_fault_injection.py::test_f3_other_header_value_is_ignored PASSED [ 33%]
+tests/test_fault_injection.py::test_f4_flag_false_ignores_header PASSED  [ 35%]
+tests/test_fault_injection.py::test_f5_environment_unset_is_not_local PASSED [ 37%]
+tests/test_fault_injection.py::test_f6_f7_non_local_ignores_flag_and_warns_once[staging] PASSED [ 38%]
+tests/test_fault_injection.py::test_f6_f7_non_local_ignores_flag_and_warns_once[production] PASSED [ 40%]
+tests/test_fault_injection.py::test_f8_environment_match_is_case_sensitive PASSED [ 42%]
+tests/test_fault_injection.py::test_f9_flag_requires_exact_true[TRUE] PASSED [ 44%]
+tests/test_fault_injection.py::test_f9_flag_requires_exact_true[True] PASSED [ 46%]
+tests/test_fault_injection.py::test_f9_flag_requires_exact_true[1] PASSED [ 48%]
+tests/test_fault_injection.py::test_f9_flag_requires_exact_true[yes] PASSED [ 50%]
+tests/test_fault_injection.py::test_f10_health_is_never_affected PASSED  [ 51%]
+tests/test_fault_injection.py::test_f11_metrics_is_never_affected PASSED [ 53%]
+tests/test_fault_injection.py::test_f12_unknown_path_returns_404_not_500 PASSED [ 55%]
+tests/test_fault_injection.py::test_f13_injected_fault_updates_all_metrics_with_template_label PASSED [ 57%]
+tests/test_fault_injection.py::test_post_root_with_header_is_not_injected PASSED [ 59%]
+tests/test_health.py::test_health_returns_ok PASSED                      [ 61%]
+tests/test_health.py::test_healthcheck_check_status[200-True] PASSED     [ 62%]
+tests/test_health.py::test_healthcheck_check_status[503-False] PASSED    [ 64%]
+tests/test_health.py::test_healthcheck_check_connection_error PASSED     [ 66%]
+tests/test_health.py::test_healthcheck_main_uses_port_from_env PASSED    [ 68%]
+tests/test_health.py::test_healthcheck_main_unhealthy PASSED             [ 70%]
+tests/test_health.py::test_healthcheck_main_invalid_config PASSED        [ 72%]
+tests/test_metrics.py::test_metrics_endpoint_exposes_prometheus_text PASSED [ 74%]
+tests/test_metrics.py::test_request_is_counted_with_route_template PASSED [ 75%]
+tests/test_metrics.py::test_unknown_paths_share_one_label PASSED         [ 77%]
+tests/test_metrics.py::test_unknown_methods_are_normalised PASSED        [ 79%]
+tests/test_metrics.py::test_4xx_is_not_an_error PASSED                   [ 81%]
+tests/test_metrics.py::test_latency_histogram_is_observed PASSED         [ 83%]
+tests/test_metrics.py::test_unhandled_exception_becomes_counted_500 PASSED [ 85%]
+tests/test_metrics.py::test_request_log_line_is_json PASSED              [ 87%]
+tests/test_metrics.py::test_probe_requests_are_logged_at_debug PASSED    [ 88%]
+tests/test_metrics.py::test_created_series_are_disabled PASSED           [ 90%]
+tests/test_metrics.py::test_uvicorn_colour_field_is_dropped PASSED       [ 92%]
+tests/test_root.py::test_root_returns_required_shape PASSED              [ 94%]
+tests/test_root.py::test_root_uses_default_version_when_unset PASSED     [ 96%]
+tests/test_root.py::test_unknown_path_returns_404 PASSED                 [ 98%]
+tests/test_root.py::test_api_docs_are_disabled PASSED                    [100%]
+
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.11.18-final-0 _______________
+
+Name                          Stmts   Miss Branch BrPart  Cover   Missing
+-------------------------------------------------------------------------
+app/__init__.py                   0      0      0      0   100%
+app/config.py                    38      0      4      0   100%
+app/healthcheck.py               22      1      2      1    92%   37
+app/logging_config.py            37      0     12      0   100%
+app/main.py                      38      3      6      1    91%   68-69, 80
+app/metrics.py                   19      0      2      0   100%
+app/middleware.py                49      0      8      0   100%
+app/routes/__init__.py            0      0      0      0   100%
+app/routes/health.py              5      0      0      0   100%
+app/routes/metrics_route.py       7      0      0      0   100%
+app/routes/root.py                6      0      0      0   100%
+-------------------------------------------------------------------------
+TOTAL                           221      4     34      2    98%
+Coverage XML written to file coverage.xml
+============================== 54 passed in 0.76s ==============================

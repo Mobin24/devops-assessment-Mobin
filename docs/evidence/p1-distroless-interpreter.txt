@@ -1,0 +1,18 @@
+# Phase 1 / step 2.2 - distroless base image pin and interpreter path
+# Captured: 2026-12-08T06:36:07Z
+
+$ docker inspect --format "{{index .RepoDigests 0}}" gcr.io/distroless/python3-debian12:nonroot
+gcr.io/distroless/python3-debian12@sha256:7d1042ce588ab97019fe95c24ffca7bc5a82ccdac572511d5e09bda4435c89c5
+
+$ docker run --rm gcr.io/distroless/python3-debian12:nonroot -c "import sys; print(sys.executable, sys.version)"
+/usr/bin/python3.11 3.11.2 (main, Apr 28 2025, 14:11:48) [GCC 12.2.0]
+
+$ docker buildx imagetools inspect (platforms in the pinned index digests)
+-- gcr.io/distroless/python3-debian12:nonroot
+Digest:    sha256:7d1042ce588ab97019fe95c24ffca7bc5a82ccdac572511d5e09bda4435c89c5
+  Platform:  linux/amd64
+  Platform:  linux/arm64/v8
+-- python:3.11-slim-bookworm
+Digest:    sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1
+  Platform:    linux/amd64
+  Platform:    linux/arm64/v8
