@@ -14,8 +14,8 @@ Prometheus / Grafana / Loki / Alloy / Node Exporter / cAdvisor stack.
 | 0B | Terraform bootstrap (state, ECR, OIDC, IAM) | Applied; least privilege proven with live tests (section 14) |
 | 2 | Observability and monitoring | Done |
 | 3 | Health script, systemd timer, PR CI | Done |
-| 4 | AWS infrastructure with Terraform | Done; staging applied, production plan only |
-| 5 | CD, deployment, smoke test, rollback | Done; staging destroy pending |
+| 4 | AWS infrastructure with Terraform | Done; staging applied, tested and destroyed; production plan only |
+| 5 | CD, deployment, smoke test, rollback | Done |
 | 6 | Kubernetes (kind) | Not started |
 | 7 | Final documentation and cleanup | Not started |
 
@@ -834,7 +834,7 @@ cannot run at once. No DynamoDB table is needed.
 Plans: [`p4-plan-staging.txt`](docs/evidence/p4-plan-staging.txt) and
 [`p4-plan-production.txt`](docs/evidence/p4-plan-production.txt), 9 resources each.
 
-### Staging: applied and tested
+### Staging: applied, tested, destroyed
 
 Staging was applied for the Phase 5 tests
 ([`p5-apply-staging.txt`](docs/evidence/p5-apply-staging.txt): 9 added) and answered on
@@ -854,6 +854,9 @@ terraform init -reconfigure -backend-config=envs/staging.backend.hcl
 terraform destroy -var-file=envs/staging.tfvars
 gh variable set STAGING_DEPLOY_ENABLED --body false   # so CD does not look for a missing instance
 ```
+
+Staging was destroyed this way after the tests (9 destroyed, nothing left, gate back to
+`false`): [`p5-destroy-staging.txt`](docs/evidence/p5-destroy-staging.txt).
 
 The bootstrap stack (state bucket, ECR, roles) is removed last, with
 `terraform -chdir=terraform/bootstrap destroy`, after emptying the ECR repository and the
@@ -919,7 +922,7 @@ Every case below ran through the real pipeline against the real staging instance
 | **F** | Two rollbacks started 3 s apart | The second run stayed **pending** until the first finished, then toggled 1.0.1 → 1.0.3. No overlap. | [log](docs/evidence/p5-scenario-F-concurrency.txt) |
 | **G** | Logs in CloudWatch | Every container start (first boot, deploys, rollbacks) and the 1.0.2 `ConfigError` are in `/devops-assessment/staging`. | [log](docs/evidence/p5-scenario-G-cloudwatch.txt), [screenshot](docs/screenshots/p5-scenario-G-cloudwatch.png) |
 
-Final state: staging served 1.0.3
+Final state before the destroy: staging served 1.0.3
 ([screenshot](docs/screenshots/p5-app-browser.png)).
 
 Two rows of the tag table in section 8 were **not produced live**, because each needs a
