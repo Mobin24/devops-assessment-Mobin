@@ -94,3 +94,16 @@ def test_probe_requests_are_logged_at_debug(client, caplog):
         client.get("/health")
     record = [r for r in caplog.records if getattr(r, "route", None) == "/health"][-1]
     assert record.levelno == logging.DEBUG
+
+
+def test_created_series_are_disabled(client):
+    assert "_created" not in client.get("/metrics").text
+
+
+def test_uvicorn_colour_field_is_dropped():
+    import logging
+
+    from app.logging_config import JsonFormatter
+
+    record = logging.makeLogRecord({"msg": "hi", "color_message": "\x1b[36mhi\x1b[0m"})
+    assert "color_message" not in JsonFormatter().format(record)

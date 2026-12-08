@@ -13,7 +13,13 @@ import sys
 from datetime import UTC, datetime
 
 # Attributes present on every LogRecord; anything else came from ``extra=``.
-_RESERVED = set(logging.makeLogRecord({}).__dict__) | {"message", "asctime", "taskName"}
+# uvicorn's "color_message" (the same text with ANSI colour codes) is dropped as noise.
+_RESERVED = set(logging.makeLogRecord({}).__dict__) | {
+    "message",
+    "asctime",
+    "taskName",
+    "color_message",
+}
 
 
 class JsonFormatter(logging.Formatter):

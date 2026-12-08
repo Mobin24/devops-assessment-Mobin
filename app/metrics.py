@@ -12,7 +12,10 @@ Label cardinality is bounded on purpose:
 
 from __future__ import annotations
 
-from prometheus_client import Counter, Histogram, Info
+from prometheus_client import Counter, Histogram, Info, disable_created_metrics
+
+# The *_created series double the series count and are not used by any query here.
+disable_created_metrics()
 
 KNOWN_METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
 UNMATCHED_ROUTE = "unmatched"
