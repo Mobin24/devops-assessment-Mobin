@@ -15,7 +15,7 @@ Prometheus / Grafana / Loki / Alloy / Node Exporter / cAdvisor stack.
 | 2 | Observability and monitoring | Done |
 | 3 | Health script, systemd timer, PR CI | Done |
 | 4 | AWS infrastructure with Terraform | Code and plans done; staging apply comes with Phase 5 |
-| 5 | CD, deployment, smoke test, rollback | Not started |
+| 5 | CD, deployment, smoke test, rollback | In progress |
 | 6 | Kubernetes (kind) | Not started |
 | 7 | Final documentation and cleanup | Not started |
 
@@ -537,11 +537,79 @@ newest one. Moving to a Debian 13 base would clear most of them; see section 16.
 Evidence: a green run ([`p3-pr-ci-green.png`](docs/screenshots/p3-pr-ci-green.png)) and a
 run where the gates fail on purpose ([`p3-pr-ci-red.png`](docs/screenshots/p3-pr-ci-red.png)).
 
-<!-- TODO(Phase 5): main pipeline, multi-arch build, tagging, deploy, smoke test, rollback. -->
+### Main pipeline (continuous delivery)
+
+[`.github/workflows/cd-main.yml`](.github/workflows/cd-main.yml) runs on every push to
+`main` that changes the image (`app/**`, `Dockerfile`, `requirements.txt`, `VERSION`; the
+same files the PR version check watches). It can also be started by hand:
+`action=build` (build and push only) or `action=rollback` (section 14).
+
+```
+build-push ──► deploy-staging ──► deploy-production
+ (main role)    (staging role,      (production role, waits for a
+                 gate variable)      required reviewer, gate variable)
+```
+
+| Job | What it does |
+|---|---|
+| **build-push** | Assumes the `ecr-push` role through OIDC, checks which tags already exist (below), builds **linux/amd64 and linux/arm64** with Buildx (QEMU for arm64) and the GitHub Actions layer cache, and pushes one multi-arch manifest list with two tags. |
+| **deploy-staging** | Runs only when `STAGING_DEPLOY_ENABLED` is `true`. Assumes the staging deploy role and runs `scripts/ssm-run.sh staging deploy sha-…`, which sends `scripts/deploy.sh` to the staging instance through SSM. Then an **external smoke test** from the runner: `/health` must answer and `GET /` must report the new version. |
+| **deploy-production** | Runs after staging succeeded, only when `PRODUCTION_DEPLOY_ENABLED` is `true`, and only after a **required reviewer approves** the `production` environment. The smoke test runs on the instance (production only accepts traffic from its allowed CIDRs). |
+
+**Tags.** Every image gets `sha-<full 40-character commit SHA>` (exact, never reused) and
+the semantic version from [`VERSION`](VERSION) (for people). There is no `latest`. Deploys
+always use the `sha-` tag. The ECR lifecycle policy keeps the last 10 `sha-` images; when
+one expires, its version tag goes with it, because both are tags of the same image.
+
+**Immutable tags and reruns.** ECR refuses to overwrite a tag, so build-push looks before
+it builds:
+
+| `sha-…` in ECR | version in ECR | Action |
+|---|---|---|
+| yes | yes, same image | rerun of the same commit: skip the build, go straight to deploy |
+| yes | no | an earlier run stopped after the first tag: add the version tag to the existing image (`put-image` with its manifest), then deploy |
+| no | yes | `VERSION` was not bumped: fail before building, with a message |
+| yes | yes, other image | the version already belongs to another release: fail |
+| no | no | normal: build and push both tags |
+
+**Deploy concurrency.** Each environment has its own concurrency group with
+`cancel-in-progress: false`, so a second deploy waits for the first instead of cancelling
+it half-way. On the instance, `deploy.sh` also takes a `flock`, so even a manual SSM command
+cannot overlap a pipeline deploy.
+
+**Script injection.** Values from the GitHub context (tags, inputs, outputs) reach shell
+code only through `env:` variables, never pasted into the script text.
 
 ## 9. Required secrets and variables
 
-<!-- TODO(Phase 5): GitHub repository and environment variables; why no AWS secrets are needed. -->
+**No secrets are needed.** GitHub Actions gets short-lived AWS credentials through OIDC,
+and the role ARNs, region and repository name are identifiers, not secrets, so they are
+plain variables. Values come from `terraform -chdir=terraform/bootstrap output`.
+
+| Name | Where | Example | Used by |
+|---|---|---|---|
+| `AWS_REGION` | repository variable | `ap-southeast-1` | all CD jobs |
+| `ECR_REPOSITORY` | repository variable | `devops-assessment` | build-push |
+| `ECR_PUSH_ROLE_ARN` | repository variable | `arn:aws:iam::<account>:role/devops-assessment-ecr-push` | build-push |
+| `STAGING_DEPLOY_ENABLED` | repository variable | `true` / `false` | gate for deploy-staging and staging rollback |
+| `PRODUCTION_DEPLOY_ENABLED` | repository variable | `false` | gate for deploy-production and production rollback |
+| `AWS_DEPLOY_ROLE_ARN` | **environment** variable on `staging` | `…:role/devops-assessment-deploy-staging` | deploy-staging |
+| `AWS_DEPLOY_ROLE_ARN` | **environment** variable on `production` | `…:role/devops-assessment-deploy-production` | deploy-production |
+
+```bash
+gh variable set AWS_REGION --body ap-southeast-1
+gh variable set ECR_REPOSITORY --body devops-assessment
+gh variable set ECR_PUSH_ROLE_ARN --body "$(terraform -chdir=terraform/bootstrap output -raw ecr_push_role_arn)"
+gh variable set STAGING_DEPLOY_ENABLED --body false
+gh variable set PRODUCTION_DEPLOY_ENABLED --body false
+gh variable set AWS_DEPLOY_ROLE_ARN --env staging    --body "<staging role ARN>"
+gh variable set AWS_DEPLOY_ROLE_ARN --env production --body "<production role ARN>"
+```
+
+GitHub Environments: `staging` and `production` accept deployments only from protected
+branches (`main`); `production` also has a required reviewer. The deploy roles trust only
+their own environment, so a job without `environment: production` cannot assume the
+production role, whatever its code says.
 
 ## 10. Kubernetes deployment
 
@@ -657,11 +725,11 @@ cannot run at once. No DynamoDB table is needed.
   in `non-blocking` mode so a slow CloudWatch never stalls the app.
 - **User data** (first boot): installs Docker and the ECR credential helper (so `docker
   pull` uses the instance role, no `docker login` with a 12-hour token), writes
-  `/opt/app/app.env` (container name, ports, registry) and `/opt/app/bin/run-app.sh` (the
-  only place with the `docker run` flags), and creates `/opt/app/state` for the deploy and
-  rollback scripts. It starts the app only if `initial_image_tag` is set; by default the
-  first CD run deploys it. Changing user data replaces the instance, because user data only
-  runs on first boot.
+  `/opt/app/app.env` (container name, ports, registry, read by `scripts/deploy.sh`) and
+  creates `/opt/app/state` for the deployed and previous tags. No deploy code is installed
+  on the instance: `deploy.sh` is sent with every deployment (section 14). User data starts
+  the app only if `initial_image_tag` is set; by default the first CD run deploys it.
+  Changing user data replaces the instance, because user data only runs on first boot.
 
 Plans: [`p4-plan-staging.txt`](docs/evidence/p4-plan-staging.txt) and
 [`p4-plan-production.txt`](docs/evidence/p4-plan-production.txt), 9 resources each.
@@ -670,8 +738,51 @@ Plans: [`p4-plan-staging.txt`](docs/evidence/p4-plan-staging.txt) and
 
 ## 14. Deployment and rollback strategy
 
-<!-- TODO(Phase 5): how a release reaches production, automatic and manual rollback,
-     first-deploy limitation, single-instance downtime note. -->
+Deployments use **SSM Run Command**, not SSH: there is no port 22 and no SSH key.
+
+1. `scripts/ssm-run.sh <env> deploy sha-…` (in CI) finds the instance by its `Project` and
+   `Environment` tags, base64-encodes [`scripts/deploy.sh`](scripts/deploy.sh) into one
+   `AWS-RunShellScript` command, sends it and waits for the result. No deploy code is
+   installed on the instance; the version in the repository is what runs.
+2. [`scripts/deploy.sh`](scripts/deploy.sh) on the instance:
+   - checks its input (`sha-` + 40 hex characters; every value read from
+     `/opt/app/app.env` is checked against a pattern; no `eval`, no `source`),
+   - takes a host lock (`flock`),
+   - **pulls the new image first**, so an ECR or tag problem fails while the old version
+     is still serving,
+   - stops the running container and keeps it (renamed `app-previous`) for a fast way back,
+   - starts the new container and **smoke-tests `/health`** for up to 60 s (it gives up at
+     once if the container crashes or restarts),
+   - on success records `current_tag` and `previous_tag` in `/opt/app/state` and removes
+     old images (keeps current and previous),
+   - on failure prints the new container's last log lines, **starts the previous container
+     again**, checks it, and exits 1, so the pipeline turns red while the old version
+     serves.
+3. The pipeline then checks the public URL from outside (staging).
+
+**Manual rollback**: *Actions → CD → Run workflow → action `rollback`, environment
+`staging`*, or from a laptop with AWS credentials:
+`AWS_REGION=ap-southeast-1 scripts/rollback.sh staging`. It sends the same `deploy.sh`
+with `rollback`, which starts `previous_tag` with the same checks. Running it again goes
+back to where you started.
+
+**Limits, stated honestly**
+
+- **Not zero downtime.** One instance and one port: between stopping the old container and
+  the new one answering there are a few seconds without service. Zero downtime needs two
+  instances behind a load balancer, or a blue/green port switch behind a local proxy.
+- **First deployment.** With no previous tag there is nothing to restore; a failed first
+  deploy leaves no app running and the pipeline fails loudly.
+- **One previous version.** Automatic and manual rollback go back one step. Older
+  versions are still in ECR and can be deployed by tag.
+
+Tested before any AWS deploy with a local copy of the instance layout
+([`p5-deploy-script-local-test.txt`](docs/evidence/p5-deploy-script-local-test.txt)):
+normal deploy, broken release with automatic rollback, manual rollback and toggle back,
+missing tag (nothing changed), bad input, failed first deploy, and two deploys at once
+(the second waits for the lock).
+
+<!-- TODO(Phase 5): staging evidence, scenarios A-G. -->
 
 ## 15. Monthly AWS cost estimate
 
