@@ -1,0 +1,69 @@
+# Phase 5 — first health check after staging apply (2026-12-08T12:00:40Z). Account ID masked.
+# The container was started by user data alone (initial_image_tag), before any CD deploy.
+
+$ aws ssm describe-instance-information --filters Key=InstanceIds,Values=i-07a09f3d3d3d21ff1 --query 'InstanceInformationList[0].{PingStatus:PingStatus,Platform:PlatformName,Agent:AgentVersion}'
+{
+    "PingStatus": "Online",
+    "Platform": "Amazon Linux",
+    "Agent": "3.3.5828.0"
+}
+
+$ curl -s -i http://52.77.252.168/health | head -1; curl -s http://52.77.252.168/health; echo
+HTTP/1.1 200 OK
+{"status":"ok"}
+
+$ curl -s http://52.77.252.168/ | jq .
+{
+  "message": "Hello from DevOps Task!",
+  "status": "running",
+  "version": "1.0.0"
+}
+
+$ aws ec2 describe-instances --instance-ids i-07a09f3d3d3d21ff1 --query 'Reservations[0].Instances[0].{Type:InstanceType,IMDS:MetadataOptions.HttpTokens,HopLimit:MetadataOptions.HttpPutResponseHopLimit,KeyName:KeyName,Tags:Tags}'
+{
+    "Type": "t3.micro",
+    "IMDS": "required",
+    "HopLimit": 1,
+    "KeyName": null,
+    "Tags": [
+        {
+            "Key": "Stack",
+            "Value": "infra"
+        },
+        {
+            "Key": "Name",
+            "Value": "devops-assessment-staging-app"
+        },
+        {
+            "Key": "Project",
+            "Value": "devops-assessment"
+        },
+        {
+            "Key": "ManagedBy",
+            "Value": "terraform"
+        },
+        {
+            "Key": "Environment",
+            "Value": "staging"
+        }
+    ]
+}
+
+$ aws logs describe-log-streams --log-group-name /devops-assessment/staging --query 'logStreams[].logStreamName'
+[
+    "app"
+]
+
+$ aws logs tail /devops-assessment/staging --since 10m | tail -5
+2026-12-08T11:59:57.628000+00:00 app {"timestamp": "2026-12-08T11:59:57.627Z", "level": "info", "logger": "uvicorn.error", "message": "Uvicorn running on http://0.0.0.0:8080 (Press CTRL+C to quit)"}
+2026-12-08T12:00:35.142000+00:00 app {"timestamp": "2026-12-08T12:00:35.142Z", "level": "info", "logger": "app.request", "message": "request", "method": "GET", "path": "/", "route": "/", "status": 200, "latency_ms": 1.71}
+2026-12-08T12:00:35.301000+00:00 app {"timestamp": "2026-12-08T12:00:35.301Z", "level": "info", "logger": "app.request", "message": "request", "method": "GET", "path": "/", "route": "/", "status": 200, "latency_ms": 1.08}
+2026-12-08T12:00:35.461000+00:00 app {"timestamp": "2026-12-08T12:00:35.461Z", "level": "info", "logger": "app.request", "message": "request", "method": "GET", "path": "/", "route": "/", "status": 200, "latency_ms": 30.26}
+2026-12-08T12:00:42.020000+00:00 app {"timestamp": "2026-12-08T12:00:42.013Z", "level": "info", "logger": "app.request", "message": "request", "method": "GET", "path": "/", "route": "/", "status": 200, "latency_ms": 7.29}
+
+$ curl -s -m 5 -o /dev/null -w '%{http_code}
+' http://52.77.252.168:22/ || echo 'port 22: no answer (closed by the security group)'
+000
+port 22: no answer (closed by the security group)
+
+# Boot timeline from the console log: user data start +8 s, dnf install docker done +208 s, image pulled and app answering about +275 s (t3.micro).
