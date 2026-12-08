@@ -62,6 +62,10 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     env = os.environ if env is None else env
     defaults = Settings()
     environment = env.get("ENVIRONMENT") or None
+    # FAILURE DRILL (scenario D): a new required setting that the servers do not have.
+    # CI runs without ENVIRONMENT, so it passes there and only fails on staging.
+    if environment in ("staging", "production") and not env.get("FEATURE_FLAGS_URL"):
+        raise ConfigError("FEATURE_FLAGS_URL is required in staging and production")
     return Settings(
         port=_parse_port(env["PORT"]) if env.get("PORT") else defaults.port,
         log_level=(
