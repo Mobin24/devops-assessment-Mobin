@@ -1,0 +1,31 @@
+# Phase 1 / step 2.12 - docker compose (app only)
+# Captured: 2026-12-08T06:43:11Z
+
+$ cp .env.example .env && docker compose up -d --build
+
+$ docker compose ps
+NAME                      IMAGE                     COMMAND                  SERVICE   CREATED         STATUS                   PORTS
+devops-assessment-app-1   devops-assessment:1.0.0   "/usr/bin/python3.11…"   app       8 seconds ago   Up 7 seconds (healthy)   0.0.0.0:8080->8080/tcp, [::]:8080->8080/tcp
+
+$ curl -s -w " HTTP %{http_code}\n" localhost:8080/health
+{"status":"ok"} HTTP 200
+$ curl -s localhost:8080/
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.0"}
+
+$ docker inspect <app> --format "{{json .State.Health}}" | jq "{Status, FailingStreak, last: .Log[-1]}"
+{
+  "Status": "healthy",
+  "FailingStreak": 0,
+  "last": {
+    "Start": "2026-12-08T12:43:10.104625139+06:00",
+    "End": "2026-12-08T12:43:11.045642191+06:00",
+    "ExitCode": 0,
+    "Output": ""
+  }
+}
+
+$ docker inspect <app> --format "Memory={{.HostConfig.Memory}} NanoCpus={{.HostConfig.NanoCpus}} ReadonlyRootfs={{.HostConfig.ReadonlyRootfs}} CapDrop={{.HostConfig.CapDrop}} SecurityOpt={{.HostConfig.SecurityOpt}} Restart={{.HostConfig.RestartPolicy.Name}}"
+Memory=268435456 NanoCpus=500000000 ReadonlyRootfs=true CapDrop=[ALL] SecurityOpt=[no-new-privileges:true] Restart=unless-stopped
+
+$ docker inspect <app> --format '{{range .Config.Env}}{{println .}}{{end}}' | grep GRAFANA   # must be empty
+(no GRAFANA_* variables in the app container)

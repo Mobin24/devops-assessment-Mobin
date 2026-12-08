@@ -1,0 +1,52 @@
+# Local run: cp .env.example .env && docker compose up -d --build
+# Compose reads .env automatically for the ${VAR} substitutions below.
+
+name: devops-assessment
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        APP_VERSION: ${APP_VERSION:-0.0.0-dev}
+    image: devops-assessment:${APP_VERSION:-0.0.0-dev}
+    # Only the app's own variables are passed (not the whole .env), so values meant for
+    # other services, such as the Grafana password, never reach this container.
+    environment:
+      PORT: "8080"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      ENVIRONMENT: ${ENVIRONMENT:-local}
+      APP_VERSION: ${APP_VERSION:-0.0.0-dev}
+      FAULT_INJECTION_ENABLED: ${FAULT_INJECTION_ENABLED:-false}
+    ports:
+      - "8080:8080"
+    healthcheck:
+      # Exec form (no shell in the image), same probe as the Dockerfile HEALTHCHECK.
+      test: ["CMD", "/usr/bin/python3.11", "-m", "app.healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    # Below this the app gets SIGKILL; uvicorn's own drain budget is 8 s.
+    stop_grace_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+        reservations:
+          memory: 64M
+    # Runtime hardening on top of the non-root image.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

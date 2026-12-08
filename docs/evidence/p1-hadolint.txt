@@ -1,0 +1,5 @@
+# Phase 1 / step 2.10 - Dockerfile lint
+# Captured: 2026-12-08T06:42:06Z  Haskell Dockerfile Linter 2.16.1
+
+$ docker run --rm -i hadolint/hadolint < Dockerfile
+exit code: 0

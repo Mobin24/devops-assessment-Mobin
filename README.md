@@ -9,8 +9,8 @@ Prometheus / Grafana / Loki / Alloy / Node Exporter / cAdvisor stack.
 
 | Phase | Scope | Status |
 |---|---|---|
-| 0A | Repository foundation | In progress |
-| 1 | Application, tests, Docker, Compose | Not started |
+| 0A | Repository foundation | Done |
+| 1 | Application, tests, Docker, Compose | Done |
 | 0B | Terraform bootstrap (state, ECR, OIDC, IAM) | Not started |
 | 2 | Observability and monitoring | Not started |
 | 3 | Health script, systemd timer, PR CI | Not started |
@@ -54,7 +54,127 @@ Prometheus / Grafana / Loki / Alloy / Node Exporter / cAdvisor stack.
 
 ## 4. Prerequisites and running locally
 
-<!-- TODO(Phase 1): tool versions, copy .env, docker compose up, curl endpoints, final image size. -->
+### Prerequisites
+
+| Tool | Version used | Needed for |
+|---|---|---|
+| Docker Engine with Compose v2 | 29.x / Compose v5 | Running the app and the observability stack |
+| Python | 3.11 (same minor version as the image) | Running tests outside Docker |
+| [uv](https://docs.astral.sh/uv/) (optional) | 0.13 | Creating a Python 3.11 virtualenv when the system Python is different |
+| git, curl, jq | any recent | Cloning, calling endpoints, reading JSON |
+
+<!-- TODO(Phase 0B-6): terraform, aws cli, kind, kubectl, shellcheck. -->
+
+### Run the app with Docker Compose
+
+```bash
+git clone https://github.com/Mobin24/devops-assessment-Mobin.git
+cd devops-assessment-Mobin
+cp .env.example .env            # local values; .env is gitignored
+docker compose up -d --build
+docker compose ps               # STATUS shows "(healthy)" after about 10 s
+```
+
+```bash
+$ curl -s localhost:8080/
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.0"}
+
+$ curl -s localhost:8080/health
+{"status":"ok"}
+
+$ curl -s localhost:8080/metrics | grep '^http_requests_total'
+http_requests_total{method="GET",route="/",status="200"} 1.0
+http_requests_total{method="GET",route="/health",status="200"} 1.0
+```
+
+Stop with `docker compose down`. The container gets SIGTERM, finishes in-flight requests and
+exits with code 0 (see [`p1-sigterm-shutdown.txt`](docs/evidence/p1-sigterm-shutdown.txt)).
+
+### Configuration
+
+All configuration comes from environment variables. `app/config.py` is the only module
+that reads them, and invalid values stop the app at startup with a clear error.
+
+| Variable | Default | Description |
+|---|---|---|
+| `PORT` | `8080` | Listen port inside the container |
+| `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL` |
+| `ENVIRONMENT` | unset | Environment name (`local`, `staging`, `production`) |
+| `APP_VERSION` | `0.0.0-dev` | Returned by `GET /`; baked into the image from `VERSION` |
+| `FAULT_INJECTION_ENABLED` | `false` | Local alerting demo only (see below) |
+
+### Endpoints, metrics and logs
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /` | Service info and version |
+| `GET /health` | Liveness and readiness. The service has no dependencies, so "can answer HTTP" means both. |
+| `GET /metrics` | Prometheus text format |
+
+| Metric | Type | Labels |
+|---|---|---|
+| `http_requests_total` | counter | `method`, `route`, `status` |
+| `http_request_errors_total` | counter (5xx only) | `method`, `route`, `status` |
+| `http_request_duration_seconds` | histogram | `method`, `route` |
+| `app_info` | info | `version`, `environment` |
+
+Label cardinality is bounded: `route` is the route template, never the raw URL. All unknown
+paths share the label `unmatched`, and HTTP methods outside a fixed list become `OTHER`. An
+"error" means a 5xx response; 4xx responses are client mistakes and are visible only in
+`http_requests_total`.
+
+Each request writes one JSON line to stdout:
+
+```json
+{"timestamp": "2026-12-08T06:43:21.630Z", "level": "info", "logger": "app.request", "message": "request", "method": "GET", "path": "/", "route": "/", "status": 200, "latency_ms": 1.3}
+```
+
+Successful `/health` and `/metrics` requests are logged at `DEBUG`, so health checks and
+Prometheus scrapes do not flood the logs. They are still counted in the metrics.
+
+### Fault injection (local alerting demo only)
+
+To demonstrate the error-rate alert, `GET /` can return a deliberate HTTP 500. All three
+conditions must be true:
+
+1. `ENVIRONMENT` is exactly `local`
+2. `FAULT_INJECTION_ENABLED` is exactly `true` (not `TRUE`, `1` or `yes`)
+3. The request is `GET /` with the header `X-Test-Fault: 500`
+
+`/health` and `/metrics` are never affected. In any other environment the flag is ignored
+and one warning is logged at startup. Terraform, the deploy script and the Kubernetes
+ConfigMap never set it. The code is still present in every image (the same image runs
+everywhere), so this is listed under Security considerations.
+
+### Docker image
+
+| Property | Value |
+|---|---|
+| Final image size | **107 MB** on disk, **25.5 MB** compressed (the distroless base is 80.3 MB; dependencies and app add about 20.4 MB) |
+| Base | `gcr.io/distroless/python3-debian12:nonroot`, pinned by multi-arch digest |
+| Builder | `python:3.11-slim-bookworm`, pinned by digest (same Python 3.11 and glibc 2.36 as the runtime) |
+| User | `65532:65532` (numeric, so Kubernetes `runAsNonRoot` can verify it) |
+| Shell | none |
+| HEALTHCHECK | `["/usr/bin/python3.11", "-m", "app.healthcheck"]`, a stdlib-only probe, because there is no curl in the image |
+| Entrypoint | exec form; Python is PID 1 and receives SIGTERM |
+| Labels | `org.opencontainers.image.{title,description,version,revision,source,base.name}` |
+
+`.dockerignore` is an allow-list: only `app/` and `requirements.txt` enter the build
+context, so `.env`, `.git`, tests and infrastructure code can never be copied into the
+image by accident.
+
+Build and inspect the image manually:
+
+```bash
+docker build --build-arg APP_VERSION=$(cat VERSION) --build-arg VCS_REF=$(git rev-parse HEAD) \
+  -t devops-assessment:$(cat VERSION) .
+docker images devops-assessment
+```
+
+The Compose service also runs with a read-only root filesystem, `cap_drop: [ALL]`,
+`no-new-privileges`, a 256 MB / 0.5 CPU limit, `restart: unless-stopped` and Docker log
+rotation (3 x 10 MB). It receives only its own variables, not the whole `.env`, so the
+Grafana password added later never reaches the app container.
 
 ## 5. Observability stack
 
@@ -63,7 +183,43 @@ Prometheus / Grafana / Loki / Alloy / Node Exporter / cAdvisor stack.
 
 ## 6. Running the tests
 
-<!-- TODO(Phase 1): ruff, pytest with coverage, fault-injection matrix. -->
+```bash
+# Python 3.11 virtualenv (uv shown; python3.11 -m venv .venv works too)
+uv venv --python 3.11 .venv
+uv pip install --python .venv/bin/python -r requirements-dev.txt
+source .venv/bin/activate
+
+ruff check . && ruff format --check .                       # lint and formatting
+pytest --cov=app --cov-report=term-missing --cov-report=xml  # tests and coverage
+```
+
+Current result: **54 tests passed, 98% coverage** ([`p1-pytest-coverage.txt`](docs/evidence/p1-pytest-coverage.txt)).
+The only uncovered lines are the `uvicorn.run` entry point, which is exercised by the
+container run and the SIGTERM test instead.
+
+| File | Covers |
+|---|---|
+| `tests/test_root.py` | Exact JSON shape of `GET /`, 404 for unknown paths, docs endpoints disabled |
+| `tests/test_health.py` | `/health` and the container probe (`app/healthcheck.py`): 200, non-200, connection refused, bad config |
+| `tests/test_config.py` | Defaults, parsing, invalid `PORT` and `LOG_LEVEL`, strict `true` flag parsing |
+| `tests/test_metrics.py` | Counters, histogram, route-template labels, `unmatched` and `OTHER` grouping, 5xx-only errors, JSON log fields |
+| `tests/test_fault_injection.py` | Fault-injection matrix F1-F13 |
+
+Fault-injection matrix (`pytest tests/test_fault_injection.py -v`):
+
+| # | ENVIRONMENT | FAULT_INJECTION_ENABLED | Request | Expected |
+|---|---|---|---|---|
+| F1 | `local` | `true` | `GET /` + `X-Test-Fault: 500` | 500, error counter +1, error log line |
+| F2 | `local` | `true` | `GET /` without header | 200 |
+| F3 | `local` | `true` | `GET /` + `X-Test-Fault: 404` | 200 |
+| F4 | `local` | `false` | `GET /` + header | 200 |
+| F5 | unset | `true` | `GET /` + header | 200 |
+| F6 / F7 | `staging` / `production` | `true` | `GET /` + header | 200, one warning logged |
+| F8 | `Local` | `true` | `GET /` + header | 200 (case-sensitive) |
+| F9 | `local` | `TRUE` / `True` / `1` / `yes` | `GET /` + header | 200 (only exact `true`) |
+| F10 / F11 | `local` | `true` | `GET /health`, `GET /metrics` + header | 200 |
+| F12 | `local` | `true` | `GET /unknown` + header | 404 |
+| F13 | `local` | `true` | `/metrics` after F1 | request, error and histogram updated, `route="/"` |
 
 ## 7. System health script
 
