@@ -1,0 +1,9 @@
+# Phase 3 — shellcheck (2026-12-08T08:59:02Z)
+$ shellcheck --version | sed -n 2p
+version: 0.11.0
+exit=0
+
+$ shellcheck scripts/system_health.sh
+exit=0
+
+(no output above = no findings)

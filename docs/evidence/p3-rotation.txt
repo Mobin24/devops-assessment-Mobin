@@ -1,0 +1,28 @@
+# Phase 3 — log rotation and lock (2026-12-08T08:59:11Z) — matrix row P3-7
+
+## Rotation: 20 runs, rotate at 2000 bytes, keep 3 copies (one entry is about 420 bytes)
+$ for i in $(seq 20); do ./scripts/system_health.sh --max-size 2000 --keep 3 >/dev/null; done
+$ ls -l health_log.txt*
+2107 health_log.txt
+2107 health_log.txt.1
+2106 health_log.txt.2
+2105 health_log.txt.3
+0 health_log.txt.lock
+-> at most 1 + 3 files; the oldest copy is deleted on each rotation, the live file stays under the limit plus one entry.
+
+## Lock: 10 runs started at the same moment, JSON mode (one line per entry)
+$ for i in $(seq 10); do ./scripts/system_health.sh --json >/dev/null 2>&1 & done; wait
+$ wc -l < health_log.txt
+10
+$ jq -c "{timestamp,status}" health_log.txt   # fails if any line was mixed with another
+{"timestamp":"2026-12-08T08:59:34Z","status":"healthy"}
+{"timestamp":"2026-12-08T08:59:34Z","status":"healthy"}
+{"timestamp":"2026-12-08T08:59:34Z","status":"healthy"}
+{"timestamp":"2026-12-08T08:59:34Z","status":"healthy"}
+{"timestamp":"2026-12-08T08:59:34Z","status":"healthy"}
+{"timestamp":"2026-12-08T08:59:34Z","status":"healthy"}
+{"timestamp":"2026-12-08T08:59:34Z","status":"healthy"}
+{"timestamp":"2026-12-08T08:59:34Z","status":"healthy"}
+{"timestamp":"2026-12-08T08:59:34Z","status":"healthy"}
+{"timestamp":"2026-12-08T08:59:34Z","status":"healthy"}
+jq exit=0
