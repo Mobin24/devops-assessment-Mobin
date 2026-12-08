@@ -1,0 +1,14 @@
+# Starts system-health.service 2 minutes after boot and then every 5 minutes.
+
+[Unit]
+Description=Run the system health check every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+# Small window so systemd can batch wakeups; runs stay close to 5 minutes apart.
+AccuracySec=15s
+Unit=system-health.service
+
+[Install]
+WantedBy=timers.target
