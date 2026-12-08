@@ -263,7 +263,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "node_load1 / count(node_cpu_seconds_total{mode=\"idle\"})",
+          "expr": "node_load1 / scalar(count(node_cpu_seconds_total{mode=\"idle\"}))",
           "refId": "A",
           "legendFormat": "",
           "instant": true,

@@ -11,8 +11,8 @@ Prometheus / Grafana / Loki / Alloy / Node Exporter / cAdvisor stack.
 |---|---|---|
 | 0A | Repository foundation | Done |
 | 1 | Application, tests, Docker, Compose | Done |
-| 0B | Terraform bootstrap (state, ECR, OIDC, IAM) | Not started |
-| 2 | Observability and monitoring | Not started |
+| 0B | Terraform bootstrap (state, ECR, OIDC, IAM) | Code and plan ready; apply waits for AWS access |
+| 2 | Observability and monitoring | Done |
 | 3 | Health script, systemd timer, PR CI | Not started |
 | 4 | AWS infrastructure with Terraform | Not started |
 | 5 | CD, deployment, smoke test, rollback | Not started |
@@ -279,6 +279,8 @@ Alloy discovers every container and attaches three **index labels**:
 | `service` | compose service name (7) | Stable across container re-creation |
 | `level` | `debug`, `info`, `warning`, `error`, `critical` (app only) | The first filter during an incident |
 
+Loki also adds `service_name` by itself (a copy of `service`); nothing else becomes a label.
+
 For the app's JSON lines Alloy also extracts **`route`** and **`status`** as *structured
 metadata*. They can be filtered in Grafana (`{service="app"} | route="/" | status="500"`)
 but are not index labels, so a new route or status code never creates a new stream. All
@@ -355,6 +357,14 @@ Applied to the demo: the expanded line read `"message": "fault injected"`, `rout
 `status=500`, `latency_ms: 0.12`. The failure was instant rather than slow, the app's memory
 peaked at 21.7% of its limit, host resources were flat and nothing had been deployed. That
 points straight at a code path, in this case the fault-injection branch.
+
+### Rebuilding from nothing
+
+Everything in Grafana comes from files in the repository. The stack was removed together
+with all of its volumes (`docker compose --profile monitoring down -v`) and started again.
+With no manual steps, both datasources, the three dashboards, the three scrape targets and
+the four alert rules came back, and every dashboard panel returned data
+([`p2-reprovision.txt`](docs/evidence/p2-reprovision.txt)).
 
 ## 6. Running the tests
 
