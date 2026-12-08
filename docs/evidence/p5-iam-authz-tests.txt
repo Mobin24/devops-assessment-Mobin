@@ -1,0 +1,76 @@
+Phase 5 / step 7.10: live IAM authorization tests (positive and negative)
+Date: 2026-12-08. AWS account ID masked as ************.
+
+How it was run
+--------------
+A temporary workflow (.github/workflows/iam-test.yml + .github/iam-test.sh) on a throw-away
+branch "iam-test". The staging environment only accepts protected branches, so the branch got a
+minimal protection rule for the test. After the run the rule, the branch and both files were
+deleted; nothing of it is on main.
+
+Each job requests a GitHub OIDC token (audience sts.amazonaws.com) and calls
+sts:AssumeRoleWithWebIdentity directly, so a denied role shows up as AccessDenied instead of a
+failed action. With the assumed staging role it then tries allowed and forbidden calls. A
+negative case passes only if AWS answers with an authorization error (AccessDenied /
+UnauthorizedOperation); any other error would be reported as "error". The tag change test uses
+--dry-run so nothing could change even if it were allowed.
+
+Run: https://github.com/Mobin24/devops-assessment-Mobin/actions/runs/48084330396
+     (job "Feature branch, no environment", job "Environment staging", both green)
+
+Job "Feature branch, no environment"
+OIDC subject: repo:Mobin24@195155084/devops-assessment-Mobin@1488055627:ref:refs/heads/iam-test
+IAM-L4  PASS expected=deny  got=deny  feature branch assumes ecr-push (main only)  [AccessDenied]
+IAM-L4b PASS expected=deny  got=deny  feature branch assumes deploy-staging (no environment)  [AccessDenied]
+IAM-L5  PASS expected=deny  got=deny  feature branch assumes deploy-production  [AccessDenied]
+unexpected results: 0
+
+Job "Environment staging"
+OIDC subject: repo:Mobin24@195155084/devops-assessment-Mobin@1488055627:environment:staging
+IAM-L3  PASS expected=deny  got=deny  environment staging assumes deploy-production  [AccessDenied]
+IAM-L3b PASS expected=deny  got=deny  environment staging assumes ecr-push  [AccessDenied]
+IAM-L2  PASS expected=allow got=allow environment staging assumes deploy-staging
+IAM-L2b PASS expected=allow got=allow staging role: sts get-caller-identity
+IAM-L2c PASS expected=allow got=allow staging role: read SSM instance info
+IAM-L6  PASS expected=deny  got=deny  staging role: SendCommand to an instance without the staging tags  [AccessDeniedException]
+IAM-L6b PASS expected=deny  got=deny  staging role: SendCommand with another document (AWS-RunPowerShellScript)  [AccessDeniedException]
+IAM-L8  PASS expected=deny  got=deny  staging role: ECR login (ecr:GetAuthorizationToken)  [AccessDeniedException]
+IAM-L8b PASS expected=deny  got=deny  staging role: list images (ecr:DescribeImages)  [AccessDeniedException]
+IAM-L8c PASS expected=deny  got=deny  staging role: retag the instance as production (ec2:CreateTags, dry run)  [UnauthorizedOperation]
+IAM-L8d PASS expected=deny  got=deny  staging role: add SSM tags (ssm:AddTagsToResource)  [AccessDeniedException]
+unexpected results: 0
+
+Cases covered elsewhere
+-----------------------
+IAM-L1  ecr-push from main (no environment) works and can push:
+        every CD build job, e.g. run 48059538844 attempt 1, job "Build and push image":
+        assumed devops-assessment-ecr-push and pushed sha-243096c... and 1.0.1 to ECR
+        (docs/evidence/p5-build-push-log.txt, docs/screenshots/p5-deploy-success.png).
+
+IAM-L5  deploy-production only from environment production: production is not applied
+        (plan only, PRODUCTION_DEPLOY_ENABLED=false). The negative half is shown live above
+        (feature branch and environment staging are both denied). Its trust policy allows only
+        the subject ...:environment:production, and that environment has a required reviewer.
+
+IAM-L6  real production instance: none exists. Shown with an instance that has no
+        Environment=staging tag (above). The production role is the same policy with
+        Environment=production.
+
+IAM-L7  ecr-push used for another repository or for SSM: this role can only be assumed from a
+        main branch run, so a live negative test would need a test workflow merged to main. Not
+        done (no throw-away files on main). Its only policy, read with
+        "aws iam get-role-policy --role-name devops-assessment-ecr-push --policy-name ecr-push":
+          EcrLogin                     ecr:GetAuthorizationToken                   Resource *
+          PushAndInspectThisRepository ecr:UploadLayerPart, PutImage, ListImages,
+                                       InitiateLayerUpload, GetDownloadUrlForLayer,
+                                       DescribeImages, CompleteLayerUpload,
+                                       BatchGetImage, BatchCheckLayerAvailability
+                                       Resource arn:aws:ecr:ap-southeast-1:************:repository/devops-assessment
+        No other statement and no managed policy attached, so every other repository and every
+        SSM/EC2 call is an implicit deny.
+
+Note: the IAM policy simulator (step 3.7) could not be used: the operator user has no
+iam:SimulatePrincipalPolicy / iam:SimulateCustomPolicy. The live tests above replace it.
+
+Note: as in the CD runs, the role ARN (with the account ID) appears once in the job's
+environment echo, because the role ARN is a repository variable. All other output is masked.
