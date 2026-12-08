@@ -25,6 +25,23 @@ variable "github_repository" {
   }
 }
 
+variable "github_owner_id" {
+  description = "Numeric ID of the repository owner. Set it (with github_repository_id) when the repository uses GitHub's immutable OIDC subject. Find it with: gh api repos/OWNER/REPO --jq .owner.id"
+  type        = number
+  default     = null
+}
+
+variable "github_repository_id" {
+  description = "Numeric ID of the repository, for the immutable OIDC subject. Find it with: gh api repos/OWNER/REPO --jq .id"
+  type        = number
+  default     = null
+
+  validation {
+    condition     = (var.github_repository_id == null) == (var.github_owner_id == null)
+    error_message = "Set both github_owner_id and github_repository_id, or neither."
+  }
+}
+
 variable "state_bucket_name" {
   description = "Globally unique name of the S3 bucket that stores the infra stack's Terraform state."
   type        = string

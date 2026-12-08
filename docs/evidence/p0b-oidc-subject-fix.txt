@@ -1,0 +1,149 @@
+# Phase 0B — trust policy update for GitHub's immutable OIDC subject, 2026-12-08T11:49:28Z. Account ID masked.
+data.aws_caller_identity.current: Reading...
+data.aws_partition.current: Reading...
+aws_iam_openid_connect_provider.github[0]: Refreshing state... [id=arn:aws:iam::************:oidc-provider/token.actions.githubusercontent.com]
+aws_ecr_repository.app: Refreshing state... [id=devops-assessment]
+data.aws_partition.current: Read complete after 0s [id=aws]
+aws_s3_bucket.state: Refreshing state... [id=devops-assessment-mobin-tfstate-apse1]
+data.aws_iam_policy_document.state_tls_only: Reading...
+data.aws_iam_policy_document.state_tls_only: Read complete after 0s [id=1749506028]
+data.aws_caller_identity.current: Read complete after 1s [id=************]
+data.aws_iam_policy_document.trust_ecr_push: Reading...
+data.aws_iam_policy_document.trust_deploy["staging"]: Reading...
+data.aws_iam_policy_document.ecr_push: Reading...
+data.aws_iam_policy_document.deploy["staging"]: Reading...
+data.aws_iam_policy_document.trust_deploy["production"]: Reading...
+data.aws_iam_policy_document.deploy["production"]: Reading...
+data.aws_iam_policy_document.trust_ecr_push: Read complete after 0s [id=2654865430]
+data.aws_iam_policy_document.ecr_push: Read complete after 0s [id=429862842]
+data.aws_iam_policy_document.trust_deploy["staging"]: Read complete after 0s [id=3532068927]
+data.aws_iam_policy_document.trust_deploy["production"]: Read complete after 0s [id=3828756871]
+data.aws_iam_policy_document.deploy["staging"]: Read complete after 0s [id=1219823141]
+data.aws_iam_policy_document.deploy["production"]: Read complete after 0s [id=3457817231]
+aws_ecr_lifecycle_policy.app: Refreshing state... [id=devops-assessment]
+aws_iam_role.ecr_push: Refreshing state... [id=devops-assessment-ecr-push]
+aws_iam_role.deploy["production"]: Refreshing state... [id=devops-assessment-deploy-production]
+aws_iam_role.deploy["staging"]: Refreshing state... [id=devops-assessment-deploy-staging]
+aws_s3_bucket_versioning.state: Refreshing state... [id=devops-assessment-mobin-tfstate-apse1]
+aws_s3_bucket_ownership_controls.state: Refreshing state... [id=devops-assessment-mobin-tfstate-apse1]
+aws_s3_bucket_public_access_block.state: Refreshing state... [id=devops-assessment-mobin-tfstate-apse1]
+aws_s3_bucket_server_side_encryption_configuration.state: Refreshing state... [id=devops-assessment-mobin-tfstate-apse1]
+aws_s3_bucket_policy.state: Refreshing state... [id=devops-assessment-mobin-tfstate-apse1]
+aws_iam_role_policy.ecr_push: Refreshing state... [id=devops-assessment-ecr-push:ecr-push]
+aws_iam_role_policy.deploy["staging"]: Refreshing state... [id=devops-assessment-deploy-staging:deploy-staging]
+aws_iam_role_policy.deploy["production"]: Refreshing state... [id=devops-assessment-deploy-production:deploy-production]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  ~ update in-place
+
+Terraform will perform the following actions:
+
+  # aws_iam_role.deploy["production"] will be updated in-place
+  ~ resource "aws_iam_role" "deploy" {
+      ~ assume_role_policy    = jsonencode(
+          ~ {
+              ~ Statement = [
+                  ~ {
+                      ~ Condition = {
+                          ~ StringEquals = {
+                              ~ "token.actions.githubusercontent.com:sub" = "repo:Mobin24/devops-assessment-Mobin:environment:production" -> "repo:Mobin24@195155084/devops-assessment-Mobin@1488055627:environment:production"
+                                # (1 unchanged attribute hidden)
+                            }
+                        }
+                        # (4 unchanged attributes hidden)
+                    },
+                ]
+                # (1 unchanged attribute hidden)
+            }
+        )
+        id                    = "devops-assessment-deploy-production"
+        name                  = "devops-assessment-deploy-production"
+        tags                  = {}
+        # (11 unchanged attributes hidden)
+
+        # (1 unchanged block hidden)
+    }
+
+  # aws_iam_role.deploy["staging"] will be updated in-place
+  ~ resource "aws_iam_role" "deploy" {
+      ~ assume_role_policy    = jsonencode(
+          ~ {
+              ~ Statement = [
+                  ~ {
+                      ~ Condition = {
+                          ~ StringEquals = {
+                              ~ "token.actions.githubusercontent.com:sub" = "repo:Mobin24/devops-assessment-Mobin:environment:staging" -> "repo:Mobin24@195155084/devops-assessment-Mobin@1488055627:environment:staging"
+                                # (1 unchanged attribute hidden)
+                            }
+                        }
+                        # (4 unchanged attributes hidden)
+                    },
+                ]
+                # (1 unchanged attribute hidden)
+            }
+        )
+        id                    = "devops-assessment-deploy-staging"
+        name                  = "devops-assessment-deploy-staging"
+        tags                  = {}
+        # (11 unchanged attributes hidden)
+
+        # (1 unchanged block hidden)
+    }
+
+  # aws_iam_role.ecr_push will be updated in-place
+  ~ resource "aws_iam_role" "ecr_push" {
+      ~ assume_role_policy    = jsonencode(
+          ~ {
+              ~ Statement = [
+                  ~ {
+                      ~ Condition = {
+                          ~ StringEquals = {
+                              ~ "token.actions.githubusercontent.com:sub" = "repo:Mobin24/devops-assessment-Mobin:ref:refs/heads/main" -> "repo:Mobin24@195155084/devops-assessment-Mobin@1488055627:ref:refs/heads/main"
+                                # (1 unchanged attribute hidden)
+                            }
+                        }
+                        # (4 unchanged attributes hidden)
+                    },
+                ]
+                # (1 unchanged attribute hidden)
+            }
+        )
+        id                    = "devops-assessment-ecr-push"
+        name                  = "devops-assessment-ecr-push"
+        tags                  = {}
+        # (11 unchanged attributes hidden)
+
+        # (1 unchanged block hidden)
+    }
+
+Plan: 0 to add, 3 to change, 0 to destroy.
+
+─────────────────────────────────────────────────────────────────────────────
+
+Saved the plan to: bootstrap.tfplan
+
+To perform exactly these actions, run the following command to apply:
+    terraform apply "bootstrap.tfplan"
+
+aws_iam_role.deploy["staging"]: Modifying... [id=devops-assessment-deploy-staging]
+aws_iam_role.ecr_push: Modifying... [id=devops-assessment-ecr-push]
+aws_iam_role.deploy["production"]: Modifying... [id=devops-assessment-deploy-production]
+aws_iam_role.deploy["staging"]: Modifications complete after 2s [id=devops-assessment-deploy-staging]
+aws_iam_role.deploy["production"]: Modifications complete after 2s [id=devops-assessment-deploy-production]
+aws_iam_role.ecr_push: Modifications complete after 2s [id=devops-assessment-ecr-push]
+
+Apply complete! Resources: 0 added, 3 changed, 0 destroyed.
+
+Outputs:
+
+aws_region = "ap-southeast-1"
+deploy_role_arns = {
+  "production" = "arn:aws:iam::************:role/devops-assessment-deploy-production"
+  "staging" = "arn:aws:iam::************:role/devops-assessment-deploy-staging"
+}
+ecr_push_role_arn = "arn:aws:iam::************:role/devops-assessment-ecr-push"
+ecr_repository_name = "devops-assessment"
+ecr_repository_url = "************.dkr.ecr.ap-southeast-1.amazonaws.com/devops-assessment"
+github_oidc_provider_arn = "arn:aws:iam::************:oidc-provider/token.actions.githubusercontent.com"
+state_bucket_name = "devops-assessment-mobin-tfstate-apse1"
