@@ -40,7 +40,8 @@ Prometheus / Grafana / Loki / Alloy / Node Exporter / cAdvisor stack.
 Everything claimed here was run, and the output is in [`docs/evidence/`](docs/evidence)
 (one file per check, named by phase) and [`docs/screenshots/`](docs/screenshots). Staging
 on AWS was applied, tested with seven deploy and rollback scenarios, and destroyed;
-production was planned but not applied.
+production was planned but not applied. After testing, all AWS resources were removed
+(section 13), so the AWS running cost is now zero.
 
 ## 2. Architecture
 
@@ -715,6 +716,9 @@ run where the gates fail on purpose ([`p3-pr-ci-red.png`](docs/screenshots/p3-pr
 
 ### Main pipeline (continuous delivery)
 
+> The CD workflow is **disabled** now, because the AWS resources were removed after testing
+> (section 13). Its runs and logs are kept in the Actions tab and in `docs/evidence/`.
+
 [`.github/workflows/cd-main.yml`](.github/workflows/cd-main.yml) runs on every push to
 `main` that changes the image (`app/**`, `Dockerfile`, `requirements.txt`, `VERSION`; the
 same files the PR version check watches). It can also be started by hand:
@@ -1169,9 +1173,22 @@ gh variable set STAGING_DEPLOY_ENABLED --body false   # so CD does not look for 
 Staging was destroyed this way after the tests (9 destroyed, nothing left, gate back to
 `false`): [`p5-destroy-staging.txt`](docs/evidence/p5-destroy-staging.txt).
 
-The bootstrap stack (state bucket, ECR, roles) is removed last, with
-`terraform -chdir=terraform/bootstrap destroy`, after emptying the ECR repository and the
-versioned state bucket (Terraform refuses to delete them while they hold data).
+The bootstrap stack (state bucket, ECR, roles) is removed last. A non-empty ECR repository
+or versioned bucket cannot be deleted, so first apply the two force flags, then destroy
+(same `-var` values as the bootstrap apply above):
+
+```bash
+cd terraform/bootstrap
+terraform apply   <vars> -var state_bucket_force_destroy=true -var ecr_force_delete=true
+terraform destroy <vars> -var state_bucket_force_destroy=true -var ecr_force_delete=true
+gh workflow disable cd-main.yml        # its AWS roles are gone
+```
+
+**Current state: everything is removed.** After all tests the bootstrap stack was destroyed
+too (15 resources); no instance, repository, bucket, log group, role or OIDC provider of this
+project is left, and the CD workflow is disabled
+([`p7-destroy.txt`](docs/evidence/p7-destroy.txt)). Running the commands in this section
+again rebuilds it all.
 
 ## 14. Deployment and rollback strategy
 
