@@ -76,6 +76,7 @@ jobs:
           role-to-assume: ${{ vars.ECR_PUSH_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
           role-session-name: cd-build-${{ github.run_id }}
+          mask-aws-account-id: true # account ID shows as *** in the public logs
 
       - name: Log in to ECR
         id: ecr
@@ -211,6 +212,7 @@ jobs:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
           role-session-name: cd-staging-${{ github.run_id }}
+          mask-aws-account-id: true # account ID shows as *** in the public logs
 
       - name: Deploy through SSM (smoke test and automatic rollback on the instance)
         id: deploy
@@ -263,6 +265,7 @@ jobs:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
           role-session-name: cd-production-${{ github.run_id }}
+          mask-aws-account-id: true # account ID shows as *** in the public logs
 
       # Production only accepts traffic from allowed_ingress_cidrs, so the smoke test runs on
       # the instance (inside deploy.sh) and not from the GitHub runner.
@@ -305,6 +308,7 @@ jobs:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
           role-session-name: cd-rollback-${{ github.run_id }}
+          mask-aws-account-id: true # account ID shows as *** in the public logs
 
       - name: Roll back through SSM
         run: scripts/rollback.sh "$TARGET_ENV"
