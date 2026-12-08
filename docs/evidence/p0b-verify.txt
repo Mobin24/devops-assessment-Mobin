@@ -1,0 +1,82 @@
+# Phase 0B — verify real AWS state (2026-12-08T11:02:09Z). Account ID masked.
+
+$ aws s3api get-bucket-versioning --bucket devops-assessment-mobin-tfstate-apse1
+{
+    "Status": "Enabled"
+}
+
+$ aws s3api get-bucket-encryption --bucket devops-assessment-mobin-tfstate-apse1 --query 'ServerSideEncryptionConfiguration.Rules[].ApplyServerSideEncryptionByDefault'
+[
+    {
+        "SSEAlgorithm": "AES256"
+    }
+]
+
+$ aws s3api get-public-access-block --bucket devops-assessment-mobin-tfstate-apse1
+{
+    "PublicAccessBlockConfiguration": {
+        "BlockPublicAcls": true,
+        "IgnorePublicAcls": true,
+        "BlockPublicPolicy": true,
+        "RestrictPublicBuckets": true
+    }
+}
+
+$ aws s3api get-bucket-policy --bucket devops-assessment-mobin-tfstate-apse1 --query Policy --output text | jq .
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DenyInsecureTransport",
+      "Effect": "Deny",
+      "Principal": "*",
+      "Action": "s3:*",
+      "Resource": [
+        "arn:aws:s3:::devops-assessment-mobin-tfstate-apse1/*",
+        "arn:aws:s3:::devops-assessment-mobin-tfstate-apse1"
+      ],
+      "Condition": {
+        "Bool": {
+          "aws:SecureTransport": "false"
+        }
+      }
+    }
+  ]
+}
+
+$ aws ecr describe-repositories --query 'repositories[].[repositoryName,imageTagMutability,imageScanningConfiguration.scanOnPush]' --output text
+devops-assessment	IMMUTABLE	True
+
+$ aws iam list-open-id-connect-providers --query 'OpenIDConnectProviderList[].Arn' --output text
+arn:aws:iam::************:oidc-provider/token.actions.githubusercontent.com
+
+$ aws iam get-role --role-name devops-assessment-ecr-push --query 'Role.AssumeRolePolicyDocument.Statement[].Condition' --output json
+[
+    {
+        "StringEquals": {
+            "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+            "token.actions.githubusercontent.com:sub": "repo:Mobin24/devops-assessment-Mobin:ref:refs/heads/main"
+        }
+    }
+]
+
+$ aws iam get-role --role-name devops-assessment-deploy-staging --query 'Role.AssumeRolePolicyDocument.Statement[].Condition' --output json
+[
+    {
+        "StringEquals": {
+            "token.actions.githubusercontent.com:sub": "repo:Mobin24/devops-assessment-Mobin:environment:staging",
+            "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
+        }
+    }
+]
+
+$ aws iam get-role --role-name devops-assessment-deploy-production --query 'Role.AssumeRolePolicyDocument.Statement[].Condition' --output json
+[
+    {
+        "StringEquals": {
+            "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+            "token.actions.githubusercontent.com:sub": "repo:Mobin24/devops-assessment-Mobin:environment:production"
+        }
+    }
+]
+
