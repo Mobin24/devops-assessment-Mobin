@@ -1,0 +1,24 @@
+# Scales on CPU use relative to the request (100m). Needs metrics-server.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: app
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: app
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      # Wait 2 minutes of low load before removing pods, so short pauses do not cause
+      # scale-down and scale-up again.
+      stabilizationWindowSeconds: 120

@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: devops-assessment
+  labels:
+    # Pod Security Admission: pods that are not non-root, that keep capabilities or that
+    # allow privilege escalation are rejected in this namespace.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest

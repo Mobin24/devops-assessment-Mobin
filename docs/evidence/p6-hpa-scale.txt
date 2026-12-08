@@ -1,0 +1,55 @@
+# Phase 6 (kind), 2026-12-08. Local cluster, no cloud resources.
+$ kubectl run load --image=curlimages/curl:8.17.0@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40 --restart=Never -- sh -c 'for i in 1 2 3 4 5 6; do (while true; do curl -s -o /dev/null http://app.devops-assessment.svc.cluster.local/; done) & done; wait'
+  (in namespace default: the app namespace enforces the restricted Pod Security level)
+pod/load created
+
+$ watch: kubectl -n devops-assessment get hpa app   (every 15 s)
+15:31:23  cpu: 5%/70% replicas=2
+15:31:38  cpu: 5%/70% replicas=2
+15:31:53  cpu: 5%/70% replicas=2
+15:32:08  cpu: 162%/70% replicas=2
+15:32:23  cpu: 378%/70% replicas=5
+15:32:38  cpu: 326%/70% replicas=5
+15:32:53  cpu: 149%/70% replicas=5
+15:33:08  cpu: 122%/70% replicas=5
+15:33:24  cpu: 59%/70% replicas=5
+15:33:39  cpu: 13%/70% replicas=5
+15:33:54  cpu: 24%/70% replicas=5
+15:34:09  cpu: 94%/70% replicas=5
+15:34:24  cpu: 198%/70% replicas=5
+15:34:39  cpu: 235%/70% replicas=5
+
+$ kubectl -n devops-assessment get pods
+NAME                  READY   STATUS    RESTARTS   AGE
+app-cc7566868-25vrf   1/1     Running   0          2m53s
+app-cc7566868-2cpf6   1/1     Running   0          5m9s
+app-cc7566868-jv6s2   1/1     Running   0          2m53s
+app-cc7566868-pj5vl   1/1     Running   0          5m9s
+app-cc7566868-pxqjd   1/1     Running   0          2m53s
+
+$ kubectl delete pod load   # stop the load
+pod "load" deleted from default namespace
+
+$ watch: kubectl -n devops-assessment get hpa app   (every 20 s; scale-down waits for the 120 s stabilization window)
+15:35:32  cpu: 202%/70% replicas=5
+15:35:52  cpu: 150%/70% replicas=5
+15:36:13  cpu: 78%/70% replicas=5
+15:36:33  cpu: 5%/70% replicas=5
+15:36:53  cpu: 5%/70% replicas=5
+15:37:13  cpu: 5%/70% replicas=5
+15:37:33  cpu: 5%/70% replicas=5
+15:37:53  cpu: 5%/70% replicas=5
+15:38:13  cpu: 5%/70% replicas=5
+15:38:33  cpu: 5%/70% replicas=2
+
+$ kubectl -n devops-assessment describe hpa app | grep -A8 Events
+# (the first warnings are from the first minute after apply, before metrics-server had any sample for the new pods)
+Events:
+  Type     Reason                        Age                    From                       Message
+  ----     ------                        ----                   ----                       -------
+  Warning  FailedGetResourceMetric       8m32s (x2 over 8m47s)  horizontal-pod-autoscaler  failed to get cpu utilization: unable to get metrics for resource cpu: no metrics returned from resource metrics API
+  Warning  FailedComputeMetricsReplicas  8m32s (x2 over 8m47s)  horizontal-pod-autoscaler  invalid metrics (1 invalid out of 1), first error is: failed to get cpu resource metric value: failed to get cpu utilization: unable to get metrics for resource cpu: no metrics returned from resource metrics API
+  Warning  FailedGetResourceMetric       8m17s                  horizontal-pod-autoscaler  failed to get cpu utilization: did not receive metrics for targeted pods (pods might be unready)
+  Warning  FailedComputeMetricsReplicas  8m17s                  horizontal-pod-autoscaler  invalid metrics (1 invalid out of 1), first error is: failed to get cpu resource metric value: failed to get cpu utilization: did not receive metrics for targeted pods (pods might be unready)
+  Normal   SuccessfulRescale             6m31s                  horizontal-pod-autoscaler  New size: 5; reason: cpu resource utilization (percentage of request) above target
+  Normal   SuccessfulRescale             31s                    horizontal-pod-autoscaler  New size: 2; reason: All metrics below target

@@ -1,0 +1,11 @@
+# Non-secret settings, read by app/config.py as environment variables.
+# FAULT_INJECTION_ENABLED is never set here, and ENVIRONMENT is not "local", so the local
+# alerting demo can never switch on in the cluster.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+data:
+  ENVIRONMENT: kind
+  LOG_LEVEL: INFO
+  PORT: "8080"
