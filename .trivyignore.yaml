@@ -1,0 +1,16 @@
+# Accepted vulnerabilities for the Trivy gate in .github/workflows/pr-ci.yml.
+# Every entry needs a reason and an expiry date. After expired_at the finding fails the
+# pipeline again and has to be checked once more.
+
+vulnerabilities:
+  - id: CVE-2025-7458
+    statement: >-
+      SQLite integer overflow (libsqlite3-0 in the distroless base). Debian has no fixed
+      package yet. The app never opens an SQLite database, so the bug is not reachable.
+    expired_at: 2027-03-08
+
+  - id: CVE-2023-45853
+    statement: >-
+      zlib minizip overflow. Debian marks it will_not_fix because minizip is not part of the
+      zlib1g package. Nothing in the image uses minizip.
+    expired_at: 2027-03-08
