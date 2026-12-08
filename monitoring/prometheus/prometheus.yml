@@ -1,0 +1,42 @@
+# Prometheus scrape configuration (pull model).
+# Retention is set with command-line flags in docker-compose.yml (15 days / 2 GB).
+
+global:
+  scrape_interval: 15s      # resolution vs. load trade-off; alerts use multiples of this
+  evaluation_interval: 15s
+  scrape_timeout: 10s
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+scrape_configs:
+  # The FastAPI service: request count, error count, latency histogram.
+  - job_name: app
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["app:8080"]
+
+  # Host metrics. Node Exporter runs in the host network namespace (real host CPU, memory,
+  # disks and interfaces) and listens only on the monitoring network's gateway address,
+  # so it is reachable from these containers but not from outside the host.
+  - job_name: node-exporter
+    static_configs:
+      - targets: ["172.30.89.1:9100"]
+        labels:
+          instance: docker-host
+
+  # Per-container CPU, memory and limits.
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]
+    metric_relabel_configs:
+      # Keep only named containers (drops cgroup slices such as /system.slice/...),
+      # which keeps series count low.
+      - source_labels: [name]
+        regex: ""
+        action: drop
+      # Short, readable label for the compose service.
+      - source_labels: [container_label_com_docker_compose_service]
+        target_label: service
+      - regex: container_label_com_docker_compose_service|id
+        action: labeldrop
