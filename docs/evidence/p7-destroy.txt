@@ -1,0 +1,79 @@
+# Phase 7 / steps 9.9-9.10: AWS cleanup after all testing. Date: 2026-12-08. Account ID masked.
+# Order: production infra (never applied, nothing to do) -> staging infra (destroyed earlier, p5-destroy-staging.txt) -> bootstrap.
+# Checked first: only this project's three roles trusted the GitHub OIDC provider, so removing it affects nothing else in the account.
+
+# Step 1 plan: Plan: 0 to add, 2 to change, 0 to destroy   (force_delete / force_destroy false -> true)
+$ terraform -chdir=terraform/bootstrap apply force.tfplan   # step 1: allow deleting a non-empty ECR repository and state bucket
+aws_ecr_repository.app: Modifying... [id=devops-assessment]
+aws_s3_bucket.state: Modifying... [id=devops-assessment-mobin-tfstate-apse1]
+aws_ecr_repository.app: Modifications complete after 0s [id=devops-assessment]
+aws_s3_bucket.state: Modifications complete after 1s [id=devops-assessment-mobin-tfstate-apse1]
+Apply complete! Resources: 0 added, 2 changed, 0 destroyed.
+$ terraform -chdir=terraform/bootstrap plan -destroy ... -out=destroy.tfplan   # Plan: 0 to add, 0 to change, 15 to destroy
+$ terraform -chdir=terraform/bootstrap apply destroy.tfplan   # step 2
+aws_iam_role_policy.deploy["staging"]: Destroying... [id=devops-assessment-deploy-staging:deploy-staging]
+aws_s3_bucket_ownership_controls.state: Destroying... [id=devops-assessment-mobin-tfstate-apse1]
+aws_iam_role_policy.ecr_push: Destroying... [id=devops-assessment-ecr-push:ecr-push]
+aws_ecr_lifecycle_policy.app: Destroying... [id=devops-assessment]
+aws_s3_bucket_server_side_encryption_configuration.state: Destroying... [id=devops-assessment-mobin-tfstate-apse1]
+aws_s3_bucket_versioning.state: Destroying... [id=devops-assessment-mobin-tfstate-apse1]
+aws_s3_bucket_policy.state: Destroying... [id=devops-assessment-mobin-tfstate-apse1]
+aws_iam_role_policy.deploy["production"]: Destroying... [id=devops-assessment-deploy-production:deploy-production]
+aws_ecr_lifecycle_policy.app: Destruction complete after 0s
+aws_ecr_repository.app: Destroying... [id=devops-assessment]
+aws_ecr_repository.app: Destruction complete after 1s
+aws_s3_bucket_server_side_encryption_configuration.state: Destruction complete after 1s
+aws_iam_role_policy.ecr_push: Destruction complete after 1s
+aws_iam_role_policy.deploy["staging"]: Destruction complete after 1s
+aws_iam_role_policy.deploy["production"]: Destruction complete after 1s
+aws_iam_role.ecr_push: Destroying... [id=devops-assessment-ecr-push]
+aws_s3_bucket_versioning.state: Destruction complete after 1s
+aws_iam_role.deploy["staging"]: Destroying... [id=devops-assessment-deploy-staging]
+aws_iam_role.deploy["production"]: Destroying... [id=devops-assessment-deploy-production]
+aws_s3_bucket_ownership_controls.state: Destruction complete after 1s
+aws_s3_bucket_policy.state: Destruction complete after 2s
+aws_s3_bucket_public_access_block.state: Destroying... [id=devops-assessment-mobin-tfstate-apse1]
+aws_iam_role.ecr_push: Destruction complete after 1s
+aws_iam_role.deploy["staging"]: Destruction complete after 1s
+aws_iam_role.deploy["production"]: Destruction complete after 1s
+aws_iam_openid_connect_provider.github[0]: Destroying... [id=arn:aws:iam::************:oidc-provider/token.actions.githubusercontent.com]
+aws_s3_bucket_public_access_block.state: Destruction complete after 1s
+aws_s3_bucket.state: Destroying... [id=devops-assessment-mobin-tfstate-apse1]
+aws_iam_openid_connect_provider.github[0]: Destruction complete after 1s
+aws_s3_bucket.state: Destruction complete after 1s
+Apply complete! Resources: 0 added, 0 changed, 15 destroyed.
+
+# Checks after the destroy (step 9.10)
+$ aws ec2 describe-instances --filters Name=tag:Project,Values=devops-assessment Name=instance-state-name,Values=pending,running,stopping,stopped --query "Reservations[].Instances[].InstanceId"
+[]
+$ aws ec2 describe-security-groups --filters Name=tag:Project,Values=devops-assessment --query "SecurityGroups[].GroupId"
+[]
+$ aws ec2 describe-addresses --query "Addresses[].PublicIp"   # Elastic IPs
+[]
+$ aws ecr describe-repositories --query "repositories[].repositoryName"
+[]
+$ aws s3api list-buckets --query "Buckets[].Name"
+[]
+$ aws logs describe-log-groups --log-group-name-prefix /devops-assessment --query "logGroups[].logGroupName"
+[]
+$ aws iam list-open-id-connect-providers --query "OpenIDConnectProviderList[].Arn"
+[]
+$ aws iam list-roles --query "Roles[?starts_with(RoleName, 'devops-assessment')].RoleName"
+[]
+$ aws iam get-instance-profile --instance-profile-name devops-assessment-staging-instance
+NoSuchEntity (the staging instance profile is gone)
+$ terraform -chdir=terraform/bootstrap state list | wc -l   # only data sources may remain
+0
+
+# GitHub side
+$ gh workflow disable cd-main.yml   # its AWS roles no longer exist
+$ gh workflow list --all
+CD	disabled_manually
+IAM authz test (temporary)	disabled_manually
+PR CI	active
+Dependabot Updates	active
+
+# Local
+# Deleted: the two bootstrap state backups in ~/devops-assessment-backups/ and all saved *.tfplan files.
+
+Result: nothing from this project is left in AWS; running cost is $0.
