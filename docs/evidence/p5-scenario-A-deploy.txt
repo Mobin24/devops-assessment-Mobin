@@ -32,9 +32,9 @@ Decision: build
 861e3ecba141: Waiting
       "status": "running",
       "status": "running",
-              "message": "release 1.0.1 (#13)\n\n* add staging apply and first health check output\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n\n* bump version to 1.0.1\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
-            "message": "release 1.0.1 (#13)\n\n* add staging apply and first health check output\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n\n* bump version to 1.0.1\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
-              "message": "release 1.0.1 (#13)\n\n* add staging apply and first health check output\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n\n* bump version to 1.0.1\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
-            "message": "release 1.0.1 (#13)\n\n* add staging apply and first health check output\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n\n* bump version to 1.0.1\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+              "message": "release 1.0.1 (#13)\n\n* add staging apply and first health check output\n\n* bump version to 1.0.1",
+            "message": "release 1.0.1 (#13)\n\n* add staging apply and first health check output\n\n* bump version to 1.0.1",
+              "message": "release 1.0.1 (#13)\n\n* add staging apply and first health check output\n\n* bump version to 1.0.1",
+            "message": "release 1.0.1 (#13)\n\n* add staging apply and first health check output\n\n* bump version to 1.0.1",
   Platform:  linux/amd64
   Platform:  linux/arm64
