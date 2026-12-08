@@ -647,9 +647,18 @@ cd terraform/bootstrap
 terraform init
 terraform plan -out=bootstrap.tfplan \
   -var state_bucket_name=devops-assessment-mobin-tfstate-apse1 \
-  -var github_repository=Mobin24/devops-assessment-Mobin
+  -var github_repository=Mobin24/devops-assessment-Mobin \
+  -var github_owner_id=195155084 -var github_repository_id=1488055627
 terraform apply bootstrap.tfplan
 ```
+
+The two IDs are needed because this repository uses GitHub's **immutable OIDC subject**
+(`gh api repos/OWNER/REPO/actions/oidc/customization/sub` shows `use_immutable_subject`).
+Its tokens say `repo:Mobin24@195155084/devops-assessment-Mobin@1488055627:…` instead of
+`repo:Mobin24/devops-assessment-Mobin:…`. A deleted and re-created repository with the same
+name gets new IDs and cannot use these roles. Leave both variables out for a repository
+without it. (The first CD run failed on exactly this; see
+[`p0b-oidc-subject-fix.txt`](docs/evidence/p0b-oidc-subject-fix.txt).)
 
 - **State bucket**: versioned, AES-256 encrypted, all four public-access blocks on, bucket
   policy denies non-TLS requests.
