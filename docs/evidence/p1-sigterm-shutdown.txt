@@ -1,0 +1,21 @@
+# Phase 1 / step 2.13 - graceful SIGTERM shutdown
+# Captured: 2026-12-08T06:43:21Z
+
+$ time docker compose stop app   # sends SIGTERM to PID 1, SIGKILL only after stop_grace_period (10s)
+ Container devops-assessment-app-1 Stopping 
+ Container devops-assessment-app-1 Stopped 
+elapsed: 0.61s
+
+$ docker inspect $(docker compose ps -aq app) --format "ExitCode={{.State.ExitCode}} OOMKilled={{.State.OOMKilled}}"
+ExitCode=0 OOMKilled=false
+
+$ docker compose logs --no-log-prefix --tail 6 app
+{"timestamp": "2026-12-08T06:43:21.630Z", "level": "info", "logger": "app.request", "message": "request", "method": "GET", "path": "/", "route": "/", "status": 200, "latency_ms": 1.3}
+{"timestamp": "2026-12-08T06:43:21.834Z", "level": "info", "logger": "uvicorn.error", "message": "Shutting down"}
+{"timestamp": "2026-12-08T06:43:21.935Z", "level": "info", "logger": "uvicorn.error", "message": "Waiting for application shutdown."}
+{"timestamp": "2026-12-08T06:43:21.936Z", "level": "info", "logger": "app", "message": "application shutdown complete"}
+{"timestamp": "2026-12-08T06:43:21.937Z", "level": "info", "logger": "uvicorn.error", "message": "Application shutdown complete."}
+{"timestamp": "2026-12-08T06:43:21.937Z", "level": "info", "logger": "uvicorn.error", "message": "Finished server process [1]"}
+
+$ docker inspect <app> --format "{{.Path}} {{.Args}}"   # PID 1 is the Python interpreter (exec form)
+/usr/bin/python3.11 [-m app.main]

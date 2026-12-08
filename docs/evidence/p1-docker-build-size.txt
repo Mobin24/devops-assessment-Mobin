@@ -1,0 +1,44 @@
+# Phase 1 / step 2.11 - image size, user, labels
+# Captured: 2026-12-08T06:42:27Z
+
+$ docker build --build-arg APP_VERSION=$(cat VERSION) --build-arg VCS_REF=$(git rev-parse HEAD) -t devops-assessment:1.0.0 .
+
+$ docker images devops-assessment:1.0.0
+IMAGE                     ID             DISK USAGE   CONTENT SIZE   EXTRA
+devops-assessment:1.0.0   9691c77383f9        107MB         25.5MB        
+
+$ docker image inspect devops-assessment:1.0.0 --format "{{.Size}}"   # bytes
+106535870
+
+$ docker inspect devops-assessment:1.0.0 --format "User={{.Config.User}}"
+User=65532:65532
+
+$ docker inspect ... --format "{{json .Config.Labels}}" | jq .
+{
+  "org.opencontainers.image.base.name": "gcr.io/distroless/python3-debian12:nonroot",
+  "org.opencontainers.image.description": "FastAPI service with Prometheus metrics and JSON logs",
+  "org.opencontainers.image.revision": "40043f7bf1cccdc18e6427ee605338fc09e5d376",
+  "org.opencontainers.image.source": "https://github.com/Mobin24/devops-assessment-Mobin",
+  "org.opencontainers.image.title": "devops-assessment",
+  "org.opencontainers.image.version": "1.0.0"
+}
+
+$ docker inspect ... --format "{{json .Config.Healthcheck}} {{json .Config.Entrypoint}}"
+{"Test":["CMD","/usr/bin/python3.11","-m","app.healthcheck"],"Interval":30000000000,"Timeout":5000000000,"StartPeriod":10000000000,"Retries":3}
+["/usr/bin/python3.11","-m","app.main"]
+
+$ docker history --format "{{.Size}}	{{.CreatedBy}}" devops-assessment:1.0.0 | head -8
+0B	ENTRYPOINT ["/usr/bin/python3.11" "-m" "app.…
+0B	HEALTHCHECK {Test:[CMD /usr/bin/python3.11 -…
+0B	EXPOSE [8080/tcp]
+0B	USER 65532:65532
+119kB	COPY /build/app /app/app # buildkit
+20.3MB	COPY /install /app/site-packages # buildkit
+8.19kB	WORKDIR /app
+0B	ENV PYTHONPATH=/app/site-packages:/app PYTHO…
+
+$ docker run --rm --entrypoint /usr/bin/python3.11 devops-assessment:1.0.0 -c "import os; print(os.getuid(), os.getgid())"
+65532 65532
+
+$ docker run --rm --entrypoint /bin/sh devops-assessment:1.0.0   # no shell in the image
+docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during cont
