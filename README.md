@@ -11,7 +11,7 @@ Prometheus / Grafana / Loki / Alloy / Node Exporter / cAdvisor stack.
 |---|---|---|
 | 0A | Repository foundation | Done |
 | 1 | Application, tests, Docker, Compose | Done |
-| 0B | Terraform bootstrap (state, ECR, OIDC, IAM) | Code and plan ready; apply waits for AWS access |
+| 0B | Terraform bootstrap (state, ECR, OIDC, IAM) | Applied; IAM simulation test pending (operator user cannot run the simulator) |
 | 2 | Observability and monitoring | Done |
 | 3 | Health script, systemd timer, PR CI | Done |
 | 4 | AWS infrastructure with Terraform | Not started |
