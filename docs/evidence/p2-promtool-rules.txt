@@ -1,0 +1,7 @@
+# Phase 2 / step 4.8 - promtool check rules
+# Captured: 2026-12-08T07:53:12Z  promtool, version 3.16.0 (branch: HEAD, revision: e2e28adeee2c5883d000fc82aca6008cfbf7e96d)
+
+$ promtool check rules /etc/prometheus/rules/alerts.yml
+Checking /etc/prometheus/rules/alerts.yml
+  SUCCESS: 4 rules found
+
