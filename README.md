@@ -795,6 +795,7 @@ Output: [cluster](docs/evidence/p6-cluster.txt), [add-ons](docs/evidence/p6-addo
 [Secret](docs/evidence/p6-secret-created.txt) (value not printed),
 [apply and checks](docs/evidence/p6-apply-verify.txt) (2 pods ready, the pod's security
 context, Secret reference and probes, HPA reading `cpu: 5%/70%`).
+The app through the Ingress in a browser: [screenshot](docs/screenshots/p6-k8s-browser.png).
 
 ### Autoscaling
 
