@@ -1,0 +1,14 @@
+# Phase 5 — Scenario C: build of a new main commit without a VERSION bump (workflow_dispatch action=build). Fails before building. Account ID masked.
+# https://github.com/Mobin24/devops-assessment-Mobin/actions/runs/48060697599
+# (A pull request that changes app files without a bump is already stopped earlier by the PR check "VERSION bumped when the app changes"; this is the second line of defence.)
+
+failure  Build and push image (amd64 + arm64)  (2026-12-08T12:32:36Z -> 2026-12-08T12:32:59Z)
+skipped  Manual rollback (${{ inputs.environment }})  (2026-12-08T12:32:33Z -> 2026-12-08T12:32:33Z)
+skipped  Deploy to staging  (2026-12-08T12:32:59Z -> 2026-12-08T12:32:59Z)
+skipped  Deploy to production  (2026-12-08T12:33:00Z -> 2026-12-08T12:32:59Z)
+
+== 2_Build and push image (amd64 + arm64)
+sha-ff29a8d2699221ad278aba539b37aa3153ba073f -> missing
+1.0.1 -> sha256:059385df33e25568bb630dca7cb3e1f1ec0fa7b5ceb9915d2768e7a4cd1a01b3
+##[error]version 1.0.1 is already used by another image. Bump VERSION.
+##[error]Process completed with exit code 1.

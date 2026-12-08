@@ -49,13 +49,7 @@ def test_f5_environment_unset_is_not_local(make_client):
 @pytest.mark.parametrize("environment", ["staging", "production"])
 def test_f6_f7_non_local_ignores_flag_and_warns_once(make_client, caplog, environment):
     with caplog.at_level(logging.WARNING):
-        client = make_client(
-            {
-                "ENVIRONMENT": environment,
-                "FAULT_INJECTION_ENABLED": "true",
-                "FEATURE_FLAGS_URL": "http://flags.test",
-            }
-        )
+        client = make_client({"ENVIRONMENT": environment, "FAULT_INJECTION_ENABLED": "true"})
         assert client.get("/", headers=FAULT).status_code == 200
         assert client.get("/", headers=FAULT).status_code == 200
     warnings = [r for r in caplog.records if r.getMessage() == IGNORED_MESSAGE]
