@@ -125,22 +125,27 @@ jobs:
           key: trivy-db-${{ steps.date.outputs.today }}
           restore-keys: trivy-db-
 
+      # Trivy runs as the runner user so the cache files it writes can be saved by
+      # actions/cache afterwards (files owned by root cannot be archived).
       - name: Trivy report (HIGH and CRITICAL, does not fail)
         run: |
+          mkdir -p .trivy-cache
           docker run --rm \
+            --user "$(id -u):$(id -g)" --group-add "$(stat -c %g /var/run/docker.sock)" \
             -v /var/run/docker.sock:/var/run/docker.sock \
-            -v "$PWD/.trivy-cache:/root/.cache/trivy" \
+            -v "$PWD/.trivy-cache:/cache" \
             -v "$PWD/.trivyignore.yaml:/work/.trivyignore.yaml:ro" \
-            "$TRIVY_IMAGE" image --scanners vuln --severity HIGH,CRITICAL \
+            "$TRIVY_IMAGE" image --cache-dir /cache --scanners vuln --severity HIGH,CRITICAL \
             --ignorefile /work/.trivyignore.yaml --exit-code 0 "$IMAGE"
 
       - name: Trivy gate (fails on CRITICAL)
         run: |
           docker run --rm \
+            --user "$(id -u):$(id -g)" --group-add "$(stat -c %g /var/run/docker.sock)" \
             -v /var/run/docker.sock:/var/run/docker.sock \
-            -v "$PWD/.trivy-cache:/root/.cache/trivy" \
+            -v "$PWD/.trivy-cache:/cache" \
             -v "$PWD/.trivyignore.yaml:/work/.trivyignore.yaml:ro" \
-            "$TRIVY_IMAGE" image --scanners vuln --severity CRITICAL --skip-db-update \
+            "$TRIVY_IMAGE" image --cache-dir /cache --scanners vuln --severity CRITICAL --skip-db-update \
             --ignorefile /work/.trivyignore.yaml --exit-code 1 "$IMAGE"
 
       # Runs the image the same way it runs in production and waits for Docker's own
