@@ -246,7 +246,7 @@ docker compose ps               # STATUS shows "(healthy)" after about 10 s
 
 ```bash
 $ curl -s localhost:8080/
-{"message":"Hello from DevOps Task!","status":"running","version":"1.0.0"}
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.3"}
 
 $ curl -s localhost:8080/health
 {"status":"ok"}
