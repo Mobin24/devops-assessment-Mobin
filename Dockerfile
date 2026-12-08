@@ -6,7 +6,7 @@
 # Both stages are pinned by multi-arch index digest (linux/amd64 + linux/arm64) and share
 # the same Python minor version and glibc (2.36), so compiled wheels are compatible.
 
-FROM python:3.11-slim-bookworm@sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1 AS builder
+FROM python:3.15-slim-bookworm@sha256:498829c717b1e59fc42f0e7865eafe4e04ca0f70a3769d4ae70ba218df54507c AS builder
 
 ENV PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
