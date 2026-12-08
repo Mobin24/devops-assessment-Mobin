@@ -1,0 +1,46 @@
+# Phase 2 — clean-volume reprovision test (2026-12-08T08:42:04Z)
+$ docker compose --profile monitoring down -v
+ Volume devops-assessment_loki-data Removing 
+ Volume devops-assessment_alloy-data Removing 
+ Volume devops-assessment_prometheus-data Removing 
+ Volume devops-assessment_grafana-data Removing 
+ Network devops-assessment-monitoring Removing 
+ Volume devops-assessment_alloy-data Removed 
+ Volume devops-assessment_loki-data Removed 
+ Network devops-assessment-monitoring Removed 
+ Volume devops-assessment_grafana-data Removed 
+ Volume devops-assessment_prometheus-data Removed 
+$ docker compose --profile monitoring up -d
+exit=0
+
+## Containers
+alloy	Up 59 seconds
+app	Up About a minute (healthy)
+cadvisor	Up About a minute (healthy)
+grafana	Up About a minute (healthy)
+loki	Up About a minute
+node-exporter	Up About a minute
+prometheus	Up About a minute (healthy)
+
+## Grafana datasources (provisioned)
+loki	loki	http://loki:3100
+prometheus	prometheus	http://prometheus:9090
+
+## Grafana dashboards (provisioned)
+DevOps Assessment	Application	app-overview
+DevOps Assessment	Containers	containers-overview
+DevOps Assessment	Host	host-overview
+
+## Prometheus targets
+app	up
+cadvisor	up
+node-exporter	up
+
+## Alert rules loaded
+AppDown	ok	inactive
+HighErrorRate	ok	inactive
+HostDiskUsageHigh	ok	inactive
+ContainerMemoryNearLimit	ok	inactive
+
+## Loki labels
+["container","level","service","service_name"]

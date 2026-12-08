@@ -1,0 +1,11 @@
+# Phase 2 / step 4.3 - promtool check config
+# Captured: 2026-12-08T07:53:11Z  promtool, version 3.16.0 (branch: HEAD, revision: e2e28adeee2c5883d000fc82aca6008cfbf7e96d)
+
+$ promtool check config /etc/prometheus/prometheus.yml
+Checking /etc/prometheus/prometheus.yml
+  SUCCESS: 1 rule files found
+ SUCCESS: /etc/prometheus/prometheus.yml is valid prometheus config file syntax
+
+Checking /etc/prometheus/rules/alerts.yml
+  SUCCESS: 4 rules found
+

@@ -11,8 +11,8 @@ Prometheus / Grafana / Loki / Alloy / Node Exporter / cAdvisor stack.
 |---|---|---|
 | 0A | Repository foundation | Done |
 | 1 | Application, tests, Docker, Compose | Done |
-| 0B | Terraform bootstrap (state, ECR, OIDC, IAM) | Not started |
-| 2 | Observability and monitoring | Not started |
+| 0B | Terraform bootstrap (state, ECR, OIDC, IAM) | Code and plan ready; apply waits for AWS access |
+| 2 | Observability and monitoring | Done |
 | 3 | Health script, systemd timer, PR CI | Not started |
 | 4 | AWS infrastructure with Terraform | Not started |
 | 5 | CD, deployment, smoke test, rollback | Not started |
@@ -178,8 +178,193 @@ Grafana password added later never reaches the app container.
 
 ## 5. Observability stack
 
-<!-- TODO(Phase 2): start the stack, Grafana URL and login, retention, label/cardinality choices,
-     alert reasoning, mounts and privileges, dashboard screenshots, error-spike walkthrough. -->
+All six components run from the same `docker-compose.yml` under the `monitoring` profile.
+Everything (data sources, dashboards, alert rules) is provisioned from files in this repository;
+nothing is configured by hand in the UI.
+
+```bash
+cp .env.example .env                      # set GRAFANA_ADMIN_PASSWORD to something real
+docker compose --profile monitoring up -d --build
+docker compose --profile monitoring ps    # 7 containers, app/prometheus/grafana/cadvisor "healthy"
+```
+
+Open **http://localhost:3000** and log in with `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` from
+`.env`. The dashboards are under **Dashboards → DevOps Assessment**: *Application*, *Host* and
+*Containers*. Alert rules are under **Alerting → Alert rules** (data source-managed, from Prometheus).
+
+### Data flow
+
+```mermaid
+flowchart LR
+  subgraph host["Docker host"]
+    app["app :8080<br/>/metrics + JSON logs"]
+    ne["Node Exporter<br/>host network, 172.30.89.1:9100"]
+    cad["cAdvisor :8080"]
+    dock[("Docker daemon<br/>container logs")]
+    subgraph net["monitoring network (no published ports)"]
+      prom["Prometheus :9090<br/>15s scrape, 15d / 2GB, rules"]
+      loki["Loki :3100<br/>7d retention"]
+      alloy["Alloy<br/>docker discovery + JSON parse"]
+    end
+    graf["Grafana :3000<br/>(only published UI)"]
+  end
+  prom -- scrape --> app
+  prom -- scrape --> ne
+  prom -- scrape --> cad
+  alloy -- "docker.sock (read logs)" --> dock
+  alloy -- push --> loki
+  graf -- PromQL --> prom
+  graf -- LogQL --> loki
+  user(["Browser"]) -- "http://localhost:3000" --> graf
+```
+
+Metrics are **pulled** (Prometheus scrapes three targets every 15 s). Logs are **pushed** (Alloy
+tails every container through the Docker API and pushes to Loki).
+
+| Component | Image (pinned) | Retention / key setting |
+|---|---|---|
+| Prometheus | `prom/prometheus:v3.16.0` | `--storage.tsdb.retention.time=15d` and `--storage.tsdb.retention.size=2GB` (whichever comes first) |
+| Loki | `grafana/loki:3.7.2` | `retention_period: 168h` (7 days), deleted by the compactor |
+| Grafana Alloy | `grafana/alloy:v1.22.0` | Docker service discovery, refresh every 15 s |
+| Grafana | `grafana/grafana:13.3.2` | Anonymous access and sign-up disabled, admin from `.env` |
+| Node Exporter | `prom/node-exporter:v1.13.1` | Host network, bound to the monitoring gateway only |
+| cAdvisor | `ghcr.io/google/cadvisor:v0.61.1` | Only `cpu,memory,network,oom_event` metric groups |
+
+### Network exposure
+
+Only **Grafana (3000)** and the **app (8080)** publish ports. Prometheus, Loki, Alloy and
+cAdvisor sit on the private bridge network `devops-assessment-monitoring` with no `ports:`
+entry. The network is a normal bridge rather than `internal: true` because Docker cannot
+publish ports (Grafana, app) from an internal-only network.
+
+Node Exporter is the exception that needs explaining. In a bridge network it would report the
+*container's* network interface, not the host's, so the "Host network" panel would be wrong.
+It therefore runs with `network_mode: host`, but listens only on `172.30.89.1:9100`, the
+gateway address of the monitoring network. Containers on that network can reach it, while
+other machines on the LAN cannot (verified: a request from the LAN IP is refused). If
+`172.30.89.0/24` clashes with a local network, change it in `docker-compose.yml` and
+`monitoring/prometheus/prometheus.yml`.
+
+### Mounts and privileges
+
+No container runs `privileged`. Every container has `no-new-privileges` and drops every Linux
+capability; the only one added back is `SYSLOG` for cAdvisor.
+
+| Container | Mount / setting | Why |
+|---|---|---|
+| Node Exporter | `/:/host:ro,rslave` + `--path.rootfs=/host` | Read host `/proc`, `/sys` and filesystem sizes. Read-only; `rslave` picks up disks mounted later. |
+| Node Exporter | `network_mode: host` | Real host interface counters (see above) |
+| Node Exporter | `pid: host` | Host process and load view |
+| cAdvisor | `/:/rootfs:ro` | Read container root filesystems |
+| cAdvisor | `/var/run:/var/run:ro` | Docker socket, to map cgroups to container names |
+| cAdvisor | `/sys:/sys:ro` | cgroup v2 hierarchy (CPU, memory, limits) |
+| cAdvisor | `/var/lib/docker:ro` | Container metadata and layer storage |
+| cAdvisor | `/dev/disk:ro`, device `/dev/kmsg` | Disk identities; kernel log for OOM-kill events |
+| cAdvisor | `cap_drop: [ALL]`, `cap_add: [SYSLOG]` | Tested: every metric works with no capabilities. Reading `/dev/kmsg` for OOM-kill events needs `CAP_SYSLOG` when `kernel.dmesg_restrict=1` (Ubuntu's default); without it cAdvisor logs "disabling OOM events". |
+| Alloy | `/var/run/docker.sock:ro` | Container discovery and log reading |
+
+**Docker socket trade-off.** `:ro` only stops the socket file being replaced. Anything that can
+talk to the Docker API is effectively root on the host. Alloy and cAdvisor are the only
+containers that get it, both are pinned official images, and neither is reachable from
+outside the host. In production I would read logs from files (`/var/lib/docker/containers`)
+or use a socket proxy that allows only the read endpoints.
+
+### Log parsing and label cardinality
+
+Alloy discovers every container and attaches three **index labels**:
+
+| Label | Values | Why it is a label |
+|---|---|---|
+| `container` | one per container (7) | Pick a container's stream |
+| `service` | compose service name (7) | Stable across container re-creation |
+| `level` | `debug`, `info`, `warning`, `error`, `critical` (app only) | The first filter during an incident |
+
+Loki also adds `service_name` by itself (a copy of `service`); nothing else becomes a label.
+
+For the app's JSON lines Alloy also extracts **`route`** and **`status`** as *structured
+metadata*. They can be filtered in Grafana (`{service="app"} | route="/" | status="500"`)
+but are not index labels, so a new route or status code never creates a new stream. All
+other fields (`path`, `method`, `latency_ms`, `message`) stay in the line and are parsed at
+query time with `| json`. Raw `path` is deliberately **not** a label: any URL a client sends
+would create a new stream (unbounded cardinality). The same rule applies to metrics, where
+`route` is the route template and unknown paths become `unmatched`.
+
+Total: 7 services × at most 5 levels, so a few dozen streams however much traffic arrives.
+
+### Dashboards
+
+| Dashboard | Panels | Screenshot |
+|---|---|---|
+| **Application** | Up, version, request rate, 5xx %, p95 · 5xx % over time · p50/p95/p99 latency · **Loki logs panel next to the error and latency graphs** (filter by Level and Route) · rate by route · responses by status · log lines per minute by level | [`p2-dashboard-application.png`](docs/screenshots/p2-dashboard-application.png) |
+| **Host** | CPU busy, memory, root disk, load per core, cores, uptime · CPU by mode · memory · disk used % per mount · disk I/O · network rx/tx · load averages | [`p2-dashboard-host.png`](docs/screenshots/p2-dashboard-host.png) |
+| **Containers** | Memory usage **relative to the configured limit** · CPU relative to limit · CPU cores · memory working set · memory % of limit over time · network | [`p2-dashboard-containers.png`](docs/screenshots/p2-dashboard-containers.png) |
+
+User-facing panels (rate, error %, latency) exclude `/health` and `/metrics`, so health checks
+and scrapes do not hide real traffic. Every container in the stack has a memory limit, so the
+"relative to limit" panels have a value for each service.
+
+![Application dashboard](docs/screenshots/p2-dashboard-application.png)
+![Host dashboard](docs/screenshots/p2-dashboard-host.png)
+![Containers dashboard](docs/screenshots/p2-dashboard-containers.png)
+
+### Alert rules
+
+Defined in [`monitoring/prometheus/rules/alerts.yml`](monitoring/prometheus/rules/alerts.yml)
+and visible in Grafana under Alerting. Thresholds are reasoned starting points; with real
+traffic history I would tune them against observed baselines.
+
+| Alert | Condition | `for` | Reasoning |
+|---|---|---|---|
+| **AppDown** (critical) | `up{job="app"} == 0` | 1m | A failed scrape is the most direct "service is gone" signal. 1m = 4 missed scrapes: ignores one slow scrape or a fast restart, but still pages within about a minute. |
+| **HighErrorRate** (warning) | 5xx / all user requests > **5%** over 5m, and traffic > 0.1 req/s | 5m | 5% is far above normal noise for a service that should return no 5xx. Sustained for 5m, so a single failed deploy step or blip does not page. The traffic floor stops one failed request at night from being "100% errors". |
+| **HostDiskUsageHigh** (warning) | filesystem used > **80%** | 10m | Disks fill slowly, so 10m ignores short spikes (log rotation, temp files) and 80% leaves time to act. Pseudo filesystems and the small EFI/boot partitions are excluded: on the test machine `/boot/efi` sits at 85% by design and would fire forever. |
+| **ContainerMemoryNearLimit** (warning) | working set / memory limit > **90%** | 5m | Working set is what the OOM killer compares with the limit. 90% for 5m warns before a kill but ignores short allocation bursts. Containers without a limit are excluded. |
+
+Demonstration ([`p2-alerts-demo.txt`](docs/evidence/p2-alerts-demo.txt)): with fault
+injection enabled locally, 20% of requests to `/` failed for about 22 minutes while `/health`
+answered 200 on all 1,260 checks. `HighErrorRate` went Pending at 07:54:11Z and Firing five
+minutes later ([`p2-alert-firing.png`](docs/screenshots/p2-alert-firing.png)). Stopping the
+app made `AppDown` Pending after one failed scrape and Firing after 1 minute; it resolved
+within 30 seconds of the restart.
+
+![HighErrorRate firing](docs/screenshots/p2-alert-firing.png)
+
+### Walkthrough: "An error spike appears on the Application dashboard. How do you find the cause?"
+
+1. **Confirm and size it.** On *Application*, the *Error rate (5xx %)* panel shows when the
+   spike started and how big it is. *Responses by status code* tells whether it is all 500s
+   or mixed, and *Request rate by route* whether traffic itself jumped.
+2. **Read the failing requests next to the graph.** In the same view, set **Level = error**.
+   The logs panel beside the graph now shows only failing requests for the same time range.
+   Expand a line: `route`, `path`, `status` and `latency_ms` show which endpoint fails. Use
+   **Route** to narrow further. *Log lines per minute by level* confirms the timing from the
+   log side.
+3. **Check whether latency moved too.** If p95/p99 rose with the errors, suspect a slow
+   dependency or resource pressure. If errors are instant (low latency), suspect a code path
+   or bad input.
+4. **Correlate with resources.** On *Containers*, look at the app's *Memory % of limit*
+   (near 100% means OOM kills and restarts) and CPU against its limit. On *Host*, check CPU,
+   memory and disk for the same window.
+5. **Check what changed.** Compare the spike start with the latest deploy (the `Version`
+   stat and CI history). A new version at the same moment points to the release, and the
+   fix is a rollback (section 14).
+6. **Confirm the fix.** After the fix or rollback, the error panel should fall back to 0 and
+   `HighErrorRate` should resolve.
+
+![Investigating with Level = error](docs/screenshots/p2-investigation.png)
+
+Applied to the demo: the expanded line read `"message": "fault injected"`, `route="/"`,
+`status=500`, `latency_ms: 0.12`. The failure was instant rather than slow, the app's memory
+peaked at 21.7% of its limit, host resources were flat and nothing had been deployed. That
+points straight at a code path, in this case the fault-injection branch.
+
+### Rebuilding from nothing
+
+Everything in Grafana comes from files in the repository. The stack was removed together
+with all of its volumes (`docker compose --profile monitoring down -v`) and started again.
+With no manual steps, both datasources, the three dashboards, the three scrape targets and
+the four alert rules came back, and every dashboard panel returned data
+([`p2-reprovision.txt`](docs/evidence/p2-reprovision.txt)).
 
 ## 6. Running the tests
 
