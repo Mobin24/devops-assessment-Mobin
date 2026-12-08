@@ -1,7 +1,21 @@
-# Local run: cp .env.example .env && docker compose up -d --build
+# App only:            cp .env.example .env && docker compose up -d --build
+# App + observability: docker compose --profile monitoring up -d --build
 # Compose reads .env automatically for the ${VAR} substitutions below.
+#
+# Exposure: only the app (8080) and Grafana (3000) publish ports. Prometheus, Loki, Alloy
+# and cAdvisor talk over the private "monitoring" bridge network with no published ports.
+# Node Exporter needs the host network namespace for real host metrics; it listens only
+# on that network's gateway address (172.30.89.1), which is not reachable from outside
+# the host. If 172.30.89.0/24 clashes with a local network, change it here and in
+# monitoring/prometheus/prometheus.yml.
 
 name: devops-assessment
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
 
 services:
   app:
@@ -20,6 +34,8 @@ services:
       FAULT_INJECTION_ENABLED: ${FAULT_INJECTION_ENABLED:-false}
     ports:
       - "8080:8080"
+    networks:
+      - monitoring
     healthcheck:
       # Exec form (no shell in the image), same probe as the Dockerfile HEALTHCHECK.
       test: ["CMD", "/usr/bin/python3.11", "-m", "app.healthcheck"]
@@ -45,8 +61,200 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *default-logging
+
+  # ---------------------------------------------------------------------------
+  # Observability stack (profile: monitoring)
+  # ---------------------------------------------------------------------------
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    profiles: [monitoring]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # Explicit retention: whichever limit is reached first wins.
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=2GB
+      - --web.console.libraries=/usr/share/prometheus/console_libraries
+      - --web.console.templates=/usr/share/prometheus/consoles
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    networks:
+      - monitoring
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging: *default-logging
+
+  loki:
+    image: grafana/loki:3.7.2
+    profiles: [monitoring]
+    command: ["-config.file=/etc/loki/loki-config.yml"]
+    volumes:
+      - ./monitoring/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki-data:/loki
+    networks:
+      - monitoring
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging: *default-logging
+
+  alloy:
+    image: grafana/alloy:v1.22.0
+    profiles: [monitoring]
+    command:
+      - run
+      # Fresh path owned by the container user: the image's /var/lib/alloy is owned by
+      # another user and is not writable once all capabilities are dropped.
+      - --storage.path=/alloy-data
+      - --server.http.listen-addr=0.0.0.0:12345   # debug UI, not published
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      # Docker API for service discovery and log reading. The :ro flag only stops the
+      # socket file being replaced; the API behind it is still root-equivalent. This is
+      # the main security trade-off of the stack (see README, section 5).
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/alloy-data
+    networks:
+      - monitoring
+    depends_on:
+      - loki
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 256M
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging: *default-logging
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    profiles: [monitoring]
+    environment:
+      # Credentials come from .env (gitignored); the stack refuses to start without them.
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:?set GRAFANA_ADMIN_USER in .env}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    networks:
+      - monitoring
+    depends_on:
+      - prometheus
+      - loki
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging: *default-logging
+
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    profiles: [monitoring]
+    command:
+      - --path.rootfs=/host
+      - --web.listen-address=172.30.89.1:9100
+      # Ignore virtual interfaces created by Docker; keep real NICs.
+      - --collector.netdev.device-exclude=^(veth.*|br-.*|docker.*|lo)$$
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+)($$|/)
+    # Host network: interface counters come from the host, not from a container
+    # namespace. Host PID: process counts and load reflect the host.
+    network_mode: host
+    pid: host
+    volumes:
+      # Whole host filesystem, read-only. rslave propagates later mounts (new disks).
+      - /:/host:ro,rslave
+    depends_on:
+      - prometheus   # ensures the monitoring network (and its gateway IP) exists first
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging: *default-logging
+
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.61.1
+    profiles: [monitoring]
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=15s
+      # Only the metric groups the dashboards and alerts use.
+      - --enable_metrics=cpu,memory,network,oom_event
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.service
+    volumes:
+      # Read-only access to container state. See README section 5 for each mount.
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    devices:
+      - /dev/kmsg   # kernel log, for OOM kill events
+    networks:
+      - monitoring
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+    security_opt: [no-new-privileges:true]
+    logging: *default-logging
+
+networks:
+  monitoring:
+    name: devops-assessment-monitoring
+    ipam:
+      config:
+        - subnet: 172.30.89.0/24
+          gateway: 172.30.89.1
+
+volumes:
+  prometheus-data:
+  loki-data:
+  alloy-data:
+  grafana-data:
