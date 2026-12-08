@@ -1,0 +1,157 @@
+# Phase 3 — system_health.sh outcome tests (2026-12-08T08:58:57Z)
+# Matrix rows P3-1 .. P3-6. health_log.txt starts empty.
+
+## P3-1 healthy run (defaults: cpu 90, mem 85, disk 80, critical 95)
+$ ./scripts/system_health.sh
+=== 2026-12-08T08:58:57Z PowerHub status=healthy ===
+CPU usage:    5.8%
+Memory usage: 72.0% (5105 MiB of 7092 MiB)
+Load average: 1.20 1.21 1.13 (12 cores)
+Disk usage:
+     73%  /
+Top 5 processes by memory:
+      PID   %MEM     RSS_KB  COMMAND
+    23517    5.2     379412  chrome
+     6795    5.0     364188  chrome
+    31531    4.2     312092  chrome
+    24519    3.8     277028  chrome
+    29747    3.6     262580  code
+exit=0
+
+## P3-2 warning (thresholds lowered)
+$ ./scripts/system_health.sh --cpu 0 --mem 0 --disk 0 | grep -E '^\['
+[WARNING] CPU usage 5.0% (warning > 0%, critical >= 95%)
+[WARNING] memory usage 72.0% (warning > 0%, critical >= 95%)
+[WARNING] disk usage 73% on / (warning > 0%, critical >= 95%)
+exit=1
+
+## P3-3 critical (critical level lowered)
+$ ./scripts/system_health.sh --critical 50 | grep -E '^\['
+[CRITICAL] memory usage 72.0% (warning > 85%, critical >= 50%)
+[CRITICAL] disk usage 73% on / (warning > 80%, critical >= 50%)
+exit=2
+
+## P3-4 invalid arguments / runtime error: [ERROR] on stderr, exit 2, nothing logged
+$ wc -l < health_log.txt
+44
+exit=0
+
+$ ./scripts/system_health.sh --bogus
+[ERROR] unknown option '--bogus' (see --help)
+exit=2
+
+$ ./scripts/system_health.sh --cpu 150
+[ERROR] --cpu must be 0-100, got '150'
+exit=2
+
+$ ./scripts/system_health.sh --disk
+[ERROR] --disk needs a value (see --help)
+exit=2
+
+$ ./scripts/system_health.sh --log /nonexistent/dir/health_log.txt
+[ERROR] log directory '/nonexistent/dir' does not exist or is not writable
+exit=2
+
+$ wc -l < health_log.txt
+44
+exit=0
+
+## P3-5 help
+$ ./scripts/system_health.sh --help
+Usage: system_health.sh [options]
+
+Checks CPU, memory, disk and load, prints a report and appends it to a log file.
+
+Options:
+  --cpu N         CPU usage warning threshold in percent (default: 90)
+  --mem N         memory usage warning threshold in percent (default: 85)
+  --disk N        disk usage warning threshold in percent, per filesystem (default: 80)
+  --critical N    critical level in percent for all three checks (default: 95)
+  --json          print the report as one JSON object (the log entry is JSON too)
+  --log FILE      log file to append to (default: ./health_log.txt)
+  --max-size N    rotate the log when it reaches N bytes (default: 1048576)
+  --keep N        number of rotated log files to keep (default: 5)
+  -h, --help      show this help and exit
+
+Exit codes:
+  0  healthy
+  1  at least one value is above its warning threshold
+  2  at least one value is at or above the critical level, or the script failed
+     (bad arguments or a runtime error; nothing is written to the log then)
+
+Output prefixes: [WARNING], [CRITICAL] and [ERROR] (errors go to stderr).
+
+Example:
+  system_health.sh --disk 80 --cpu 90 --mem 85
+exit=0
+
+## P3-6 JSON parses with jq
+$ ./scripts/system_health.sh --json --disk 60 | jq .
+[WARNING] disk usage 73% on / (warning > 60%, critical >= 95%)
+{
+  "timestamp": "2026-12-08T08:59:01Z",
+  "host": "PowerHub",
+  "status": "warning",
+  "exit_code": 1,
+  "cpu_percent": 4.0,
+  "memory": {
+    "used_percent": 71.9,
+    "used_mb": 5101,
+    "total_mb": 7092
+  },
+  "load_average": {
+    "1m": 1.20,
+    "5m": 1.21,
+    "15m": 1.13,
+    "cores": 12
+  },
+  "disks": [
+    {
+      "mount": "/",
+      "used_percent": 73
+    }
+  ],
+  "top_processes_by_memory": [
+    {
+      "pid": 23517,
+      "mem_percent": 5.2,
+      "rss_kb": 379468,
+      "command": "chrome"
+    },
+    {
+      "pid": 6795,
+      "mem_percent": 5.0,
+      "rss_kb": 363964,
+      "command": "chrome"
+    },
+    {
+      "pid": 31531,
+      "mem_percent": 4.2,
+      "rss_kb": 312068,
+      "command": "chrome"
+    },
+    {
+      "pid": 24519,
+      "mem_percent": 3.8,
+      "rss_kb": 277028,
+      "command": "chrome"
+    },
+    {
+      "pid": 29747,
+      "mem_percent": 3.6,
+      "rss_kb": 263188,
+      "command": "code"
+    }
+  ],
+  "thresholds": {
+    "cpu": 90,
+    "mem": 85,
+    "disk": 60,
+    "critical": 95
+  },
+  "messages": [
+    "[WARNING] disk usage 73% on / (warning > 60%, critical >= 95%)"
+  ]
+}
+exit=0
+

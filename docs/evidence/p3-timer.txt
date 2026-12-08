@@ -1,0 +1,42 @@
+# Phase 3 — systemd timer (2026-12-08T10:39:04Z)
+$ systemctl list-timers system-health.timer
+NEXT                            LEFT LAST                        PASSED UNIT                ACTIVATES
+Tue 2026-12-08 16:44:00 +06 4min 55s Tue 2026-12-08 16:39:00 +06 4s ago system-health.timer system-health.service
+
+1 timers listed.
+Pass --all to see loaded but inactive timers, too.
+
+$ systemctl status system-health.service
+○ system-health.service - System health check (CPU, memory, disk, load)
+     Loaded: loaded (/etc/systemd/system/system-health.service; static)
+     Active: inactive (dead) since Tue 2026-12-08 16:39:01 +06; 3s ago
+ Invocation: 1da81ae0855e46acaa36b4a6a39e5089
+TriggeredBy: ● system-health.timer
+       Docs: https://github.com/Mobin24/devops-assessment-Mobin#7-system-health-script
+    Process: 36478 ExecStart=/usr/local/bin/system_health.sh --log /var/log/system-health/health_log.txt (code=exited, status=0/SUCCESS)
+   Main PID: 36478 (code=exited, status=0/SUCCESS)
+   Mem peak: 6.4M
+        CPU: 211ms
+
+$ journalctl -u system-health.service -n 25
+Dec 08 16:39:00 PowerHub systemd[1]: Starting system-health.service - System health check (CPU, memory, disk, load)...
+Dec 08 16:39:01 PowerHub system_health.sh[36478]: === 2026-12-08T10:39:00Z PowerHub status=healthy ===
+Dec 08 16:39:01 PowerHub system_health.sh[36478]: CPU usage:    5.0%
+Dec 08 16:39:01 PowerHub system_health.sh[36478]: Memory usage: 67.1% (4761 MiB of 7092 MiB)
+Dec 08 16:39:01 PowerHub system_health.sh[36478]: Load average: 1.26 0.57 0.32 (12 cores)
+Dec 08 16:39:01 PowerHub system_health.sh[36478]: Disk usage:
+Dec 08 16:39:01 PowerHub system_health.sh[36478]:      76%  /
+Dec 08 16:39:01 PowerHub system_health.sh[36478]: Top 5 processes by memory:
+Dec 08 16:39:01 PowerHub system_health.sh[36478]:       PID   %MEM     RSS_KB  COMMAND
+Dec 08 16:39:01 PowerHub system_health.sh[36478]:      8399    5.1     376288  chrome
+Dec 08 16:39:01 PowerHub system_health.sh[36478]:      8820    4.3     313940  chrome
+Dec 08 16:39:01 PowerHub system_health.sh[36478]:      7157    3.7     274700  code
+Dec 08 16:39:01 PowerHub system_health.sh[36478]:      7048    3.4     252196  code
+Dec 08 16:39:01 PowerHub system_health.sh[36478]:     18774    2.9     215432  nautilus
+Dec 08 16:39:01 PowerHub systemd[1]: system-health.service: Deactivated successfully.
+Dec 08 16:39:01 PowerHub systemd[1]: Finished system-health.service - System health check (CPU, memory, disk, load).
+
+$ sudo ls -l /var/log/system-health/
+total 4
+-rw-r----- 1 nobody nogroup 421 Dec  8 16:39 health_log.txt
+-rw-r----- 1 nobody nogroup   0 Dec  8 16:39 health_log.txt.lock

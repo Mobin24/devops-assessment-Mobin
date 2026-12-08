@@ -1,0 +1,210 @@
+# Pull request checks. Every job must pass before a PR can merge into main
+# (branch protection requires them).
+#
+# No cloud access here on purpose: there are no secrets and no id-token permission, so a PR
+# (also one from a fork) cannot reach AWS. Third-party actions are pinned to a full commit
+# SHA and tool images to a digest, so a moved tag cannot change what runs.
+
+name: PR CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: devops-assessment:pr-${{ github.event.pull_request.head.sha }}
+  HADOLINT_IMAGE: hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
+  SHELLCHECK_IMAGE: koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d
+  TRIVY_IMAGE: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+
+jobs:
+  lint-test:
+    name: Lint and test (Python)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Ruff lint
+        run: ruff check --output-format=github .
+
+      - name: Ruff format check
+        run: ruff format --check .
+
+      - name: Tests with coverage
+        run: pytest --cov=app --cov-report=term-missing --cov-report=xml
+
+      - name: Coverage summary
+        if: always()
+        run: |
+          if [ -f .coverage ]; then
+            { echo "## Coverage"; coverage report --format=markdown; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          if-no-files-found: ignore
+          retention-days: 14
+
+  lint-docker-shell:
+    name: Lint Dockerfile and shell scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: hadolint
+        run: docker run --rm -i "$HADOLINT_IMAGE" hadolint - < Dockerfile
+
+      - name: shellcheck
+        # Runs even if hadolint failed, so one PR run shows every lint problem.
+        if: ${{ !cancelled() }}
+        run: |
+          shopt -s nullglob
+          scripts=(scripts/*.sh)
+          if [ ${#scripts[@]} -eq 0 ]; then echo "no shell scripts"; exit 0; fi
+          docker run --rm -v "$PWD:/mnt:ro" -w /mnt "$SHELLCHECK_IMAGE" "${scripts[@]}"
+
+  build-scan:
+    name: Build, scan and health check image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Read VERSION
+        id: version
+        run: echo "value=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+
+      - name: Build image (amd64, loaded into local docker)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: ${{ env.IMAGE }}
+          build-args: APP_VERSION=${{ steps.version.outputs.value }}
+          cache-from: type=gha,scope=pr-amd64
+          cache-to: type=gha,scope=pr-amd64,mode=max
+
+      # The vulnerability database is about 80 MB; keep one copy per day.
+      - name: Get date for Trivy cache key
+        id: date
+        run: echo "today=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .trivy-cache
+          key: trivy-db-${{ steps.date.outputs.today }}
+          restore-keys: trivy-db-
+
+      # Trivy runs as the runner user so the cache files it writes can be saved by
+      # actions/cache afterwards (files owned by root cannot be archived).
+      - name: Trivy report (HIGH and CRITICAL, does not fail)
+        run: |
+          mkdir -p .trivy-cache
+          docker run --rm \
+            --user "$(id -u):$(id -g)" --group-add "$(stat -c %g /var/run/docker.sock)" \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD/.trivy-cache:/cache" \
+            -v "$PWD/.trivyignore.yaml:/work/.trivyignore.yaml:ro" \
+            "$TRIVY_IMAGE" image --cache-dir /cache --scanners vuln --severity HIGH,CRITICAL \
+            --ignorefile /work/.trivyignore.yaml --exit-code 0 "$IMAGE"
+
+      - name: Trivy gate (fails on CRITICAL)
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" --group-add "$(stat -c %g /var/run/docker.sock)" \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD/.trivy-cache:/cache" \
+            -v "$PWD/.trivyignore.yaml:/work/.trivyignore.yaml:ro" \
+            "$TRIVY_IMAGE" image --cache-dir /cache --scanners vuln --severity CRITICAL --skip-db-update \
+            --ignorefile /work/.trivyignore.yaml --exit-code 1 "$IMAGE"
+
+      # Runs the image the same way it runs in production and waits for Docker's own
+      # HEALTHCHECK, so a broken health check fails here and not after a deploy.
+      - name: Container becomes healthy
+        run: |
+          docker run -d --name app-under-test --read-only --tmpfs /tmp --cap-drop ALL \
+            -p 8080:8080 "$IMAGE"
+          for _ in $(seq 1 30); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' app-under-test)
+            echo "health: $status"
+            if [ "$status" = healthy ]; then
+              curl -fsS http://localhost:8080/health && echo && exit 0
+            fi
+            if [ "$status" = unhealthy ]; then break; fi
+            sleep 3
+          done
+          echo "::error::container did not become healthy"
+          docker inspect -f '{{json .State.Health}}' app-under-test
+          docker logs app-under-test
+          exit 1
+
+      - name: Remove test container
+        if: always()
+        run: docker rm -f app-under-test || true
+
+  version-check:
+    name: VERSION bumped when the app changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Compare VERSION with the base branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          base="origin/$BASE_REF"
+          changed=$(git diff --name-only "$base"...HEAD -- app/ requirements.txt Dockerfile)
+          if [ -z "$changed" ]; then
+            echo "App code, requirements.txt and Dockerfile unchanged: no version bump needed."
+            exit 0
+          fi
+          echo "Changed app files:"; echo "$changed"
+          old=$(git show "$base:VERSION" | tr -d '[:space:]')
+          new=$(tr -d '[:space:]' < VERSION)
+          echo "VERSION on $BASE_REF: $old, in this PR: $new"
+          if ! echo "$new" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error file=VERSION::VERSION must look like MAJOR.MINOR.PATCH, got '$new'"
+            exit 1
+          fi
+          highest=$(printf '%s\n%s\n' "$old" "$new" | sort -V | tail -n 1)
+          if [ "$new" = "$old" ] || [ "$highest" != "$new" ]; then
+            echo "::error file=VERSION::app files changed, so VERSION must be higher than $old"
+            exit 1
+          fi
+          echo "VERSION bumped: $old -> $new"

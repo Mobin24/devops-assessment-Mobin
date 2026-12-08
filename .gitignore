@@ -55,3 +55,8 @@ loop.txt
 Thumbs.db
 
 # NOTE: docs/screenshots/ and docs/evidence/ are committed on purpose.
+
+# --- system_health.sh output ---
+health_log.txt
+health_log.txt.*
+.trivy-cache/

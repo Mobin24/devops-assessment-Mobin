@@ -13,7 +13,7 @@ Prometheus / Grafana / Loki / Alloy / Node Exporter / cAdvisor stack.
 | 1 | Application, tests, Docker, Compose | Done |
 | 0B | Terraform bootstrap (state, ECR, OIDC, IAM) | Code and plan ready; apply waits for AWS access |
 | 2 | Observability and monitoring | Done |
-| 3 | Health script, systemd timer, PR CI | Not started |
+| 3 | Health script, systemd timer, PR CI | Done |
 | 4 | AWS infrastructure with Terraform | Not started |
 | 5 | CD, deployment, smoke test, rollback | Not started |
 | 6 | Kubernetes (kind) | Not started |
@@ -408,11 +408,136 @@ Fault-injection matrix (`pytest tests/test_fault_injection.py -v`):
 
 ## 7. System health script
 
-<!-- TODO(Phase 3): usage, flags, exit codes, output prefixes, log rotation, systemd timer install. -->
+[`scripts/system_health.sh`](scripts/system_health.sh) takes a quick health snapshot of a
+Linux server: CPU usage, memory usage, disk usage of every real mounted filesystem, load
+average and the top 5 processes by memory. It prints a report, appends it to a log file and
+exits with a code that monitoring tools can use. It needs only Bash, coreutils, `procps` and
+`util-linux` (`flock`), and passes `shellcheck` with no findings
+([`p3-shellcheck.txt`](docs/evidence/p3-shellcheck.txt)).
+
+```bash
+./scripts/system_health.sh                          # defaults, text report
+./scripts/system_health.sh --disk 80 --cpu 90 --mem 85
+./scripts/system_health.sh --json | jq .            # one JSON object
+./scripts/system_health.sh --help
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--cpu N` | 90 | CPU warning threshold, percent |
+| `--mem N` | 85 | memory warning threshold, percent |
+| `--disk N` | 80 | disk warning threshold, percent, checked per filesystem |
+| `--critical N` | 95 | critical level for all three checks |
+| `--json` | off | print one JSON object; the log entry is the same JSON line |
+| `--log FILE` | `./health_log.txt` | log file |
+| `--max-size N` | 1048576 (1 MiB) | rotate the log at this size in bytes |
+| `--keep N` | 5 | rotated copies to keep (`health_log.txt.1` … `.5`) |
+
+**Exit codes and output**
+
+| Exit | Meaning | Output |
+|---|---|---|
+| 0 | healthy | report only |
+| 1 | a value is above its warning threshold | `[WARNING] ...` line per problem |
+| 2 | a value is at or above the critical level | `[CRITICAL] ...` line per problem |
+| 2 | bad argument or runtime error | `[ERROR] ...` on stderr, **nothing is written to the log** |
+
+In JSON mode stdout is only the JSON object (the messages are inside it, under `messages`),
+and the `[WARNING]`/`[CRITICAL]` lines also go to stderr. Process names and mount points are
+escaped, so odd names cannot break the JSON.
+
+**How the values are measured**
+
+- **CPU**: two samples of `/proc/stat` one second apart (busy time / total time).
+- **Memory**: `(MemTotal - MemAvailable) / MemTotal`. `MemAvailable` counts cache the kernel
+  can free, so a full page cache does not look like a memory problem.
+- **Disk**: `df -P` on every mounted filesystem except in-memory and virtual ones (`tmpfs`,
+  `devtmpfs`, `overlay`, `squashfs`, …) and the `vfat` EFI boot partition. The EFI partition
+  is small on purpose and only kernel or firmware updates fill it, so it would keep warning
+  without anything being wrong. The Prometheus disk alert uses the same rule.
+- **Load**: `/proc/loadavg`, shown with the number of cores (load is informational, not a
+  threshold, because the task asks for CPU, memory and disk thresholds).
+
+**Log rotation and locking.** Before each write the script checks the log size. At
+`--max-size` it shifts `health_log.txt` → `.1` → `.2` …, and the oldest copy past `--keep`
+is deleted, so disk use stays bounded at about `(keep + 1) × max-size`. Writes take an
+exclusive `flock` on `health_log.txt.lock`, so two runs at the same moment (cron and a
+manual run, for example) never mix their lines. The report is built in memory first and
+written only after everything succeeded, which is why a failed run leaves no half entry.
+
+Tests for every outcome are in [`p3-script-tests.txt`](docs/evidence/p3-script-tests.txt),
+rotation and parallel runs in [`p3-rotation.txt`](docs/evidence/p3-rotation.txt).
+
+### Running it every 5 minutes (systemd)
+
+[`system-health.service`](scripts/systemd/system-health.service) runs the script once;
+[`system-health.timer`](scripts/systemd/system-health.timer) starts it 2 minutes after boot
+and then every 5 minutes.
+
+```bash
+sudo install -m 0755 scripts/system_health.sh /usr/local/bin/system_health.sh
+sudo cp scripts/systemd/system-health.service scripts/systemd/system-health.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now system-health.timer
+
+systemctl list-timers system-health.timer           # next and last run
+journalctl -u system-health.service -n 30           # output of recent runs
+sudo tail /var/log/system-health/health_log.txt     # the log file
+```
+
+The service runs as a temporary unprivileged user (`DynamicUser=yes`) with no capabilities,
+a read-only view of the system and no network. systemd creates
+`/var/log/system-health/` for it. A run that ends with exit 1 or 2 shows as a failed unit.
+That is intended: the problem is then visible in `systemctl --failed` and the journal, and
+the timer keeps running. Install evidence: [`p3-timer.txt`](docs/evidence/p3-timer.txt).
+
+A systemd timer was chosen over cron because each run is logged in the journal with its
+exit code, overlapping runs are impossible (a oneshot unit is not started twice), and the
+sandboxing options above are not available to a cron job.
 
 ## 8. CI/CD pipeline
 
-<!-- TODO(Phase 3 and 5): PR gates, main pipeline, tagging, immutable-tag rerun rules. -->
+### Pull request checks
+
+[`.github/workflows/pr-ci.yml`](.github/workflows/pr-ci.yml) runs on every pull request to
+`main`. The four jobs run in parallel, and branch protection requires all of them before a
+merge.
+
+| Job | What it checks | Fails when |
+|---|---|---|
+| **Lint and test (Python)** | `ruff check`, `ruff format --check`, `pytest` with coverage. The coverage table is added to the run summary and `coverage.xml` is uploaded as an artifact | a lint or format finding, or a failing test |
+| **Lint Dockerfile and shell scripts** | `hadolint` on the `Dockerfile`, `shellcheck` on `scripts/*.sh` | any finding |
+| **Build, scan and health check image** | builds the amd64 image (layer cache in GitHub Actions cache), scans it with Trivy, then starts it like production (read-only, no capabilities) and waits for Docker's own `HEALTHCHECK` to say `healthy` | a CRITICAL vulnerability, or the container does not become healthy within 90 s |
+| **VERSION bumped when the app changes** | if `app/`, `requirements.txt` or the `Dockerfile` changed, `VERSION` must be a higher `MAJOR.MINOR.PATCH` than on `main` | app changed but `VERSION` did not go up |
+
+The health-check step catches a broken `HEALTHCHECK` (wrong path, missing module) in the PR
+instead of after a deploy, where it would make the rollback logic fire for no reason.
+
+**Trivy.** The scan runs twice against the same cached database: one report of HIGH and
+CRITICAL findings that never fails (for visibility) and one gate with `--exit-code 1` on
+CRITICAL. Accepted findings live in [`.trivyignore.yaml`](.trivyignore.yaml), each with a
+reason and an expiry date, after which it fails the pipeline again. Today two CRITICAL
+findings are accepted: both are in the distroless Debian 12 base, Debian has no fixed
+package, and neither code path is used by the app (SQLite and zlib's minizip). The Python
+packages have no known vulnerabilities. Several HIGH findings already have a Debian fix but
+Google has not rebuilt the `python3-debian12` distroless image yet; the pinned digest is the
+newest one. Moving to a Debian 13 base would clear most of them; see section 16.
+
+**Security of the PR workflow**
+
+- `permissions: contents: read` only and no secrets, so nothing in a PR, including one from a
+  fork, can reach AWS or push an image. Deployment credentials exist only in the `main`
+  pipeline (section 8, Phase 5).
+- Actions are pinned to full commit SHAs and tool images (hadolint, shellcheck, Trivy) to
+  digests. A tag that is moved later, as happened to `aquasecurity/trivy-action` in March
+  2026, cannot change what runs here.
+- `persist-credentials: false` on checkout, so the job token is not left in `.git/config`.
+- A newer push to the same PR cancels the older run (`concurrency`).
+
+Evidence: a green run ([`p3-pr-ci-green.png`](docs/screenshots/p3-pr-ci-green.png)) and a
+run where the gates fail on purpose ([`p3-pr-ci-red.png`](docs/screenshots/p3-pr-ci-red.png)).
+
+<!-- TODO(Phase 5): main pipeline, multi-arch build, tagging, deploy, smoke test, rollback. -->
 
 ## 9. Required secrets and variables
 
@@ -448,7 +573,7 @@ Fault-injection matrix (`pytest tests/test_fault_injection.py -v`):
 
 ## 16. What I would improve with more time
 
-<!-- TODO(Phase 7): honest limitations and next steps. -->
+<!-- TODO(Phase 7): honest limitations and next steps. Include: move to a Debian 13 distroless base to clear the HIGH findings (see section 8, Trivy). -->
 
 ## 17. AI usage note
 
