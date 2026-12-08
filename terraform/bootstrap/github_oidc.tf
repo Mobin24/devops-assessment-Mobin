@@ -4,9 +4,12 @@
 # assume another (no role chaining).
 #
 #   role               trusted subject (sub claim)                       can do
-#   ecr-push           repo:<owner>/<repo>:ref:refs/heads/main            push to the one ECR repo
-#   deploy-staging     repo:<owner>/<repo>:environment:staging            SSM RunShellScript on staging-tagged instances
-#   deploy-production  repo:<owner>/<repo>:environment:production         SSM RunShellScript on production-tagged instances
+#   ecr-push           <prefix>:ref:refs/heads/main            push to the one ECR repo
+#   deploy-staging     <prefix>:environment:staging            SSM RunShellScript on staging-tagged instances
+#   deploy-production  <prefix>:environment:production         SSM RunShellScript on production-tagged instances
+#
+# <prefix> is repo:<owner>/<repo>, or repo:<owner>@<owner id>/<repo>@<repo id> when the
+# repository uses GitHub's immutable subject (set github_owner_id and github_repository_id).
 #
 # A job that declares `environment: staging` gets the environment subject instead of the
 # branch subject, so the build job (no environment) and the deploy jobs cannot use each
@@ -16,10 +19,18 @@ locals {
   github_oidc_url = "token.actions.githubusercontent.com"
   # Built from known values (not read from the resource) so every trust and permission
   # policy is fully visible in `terraform plan`. The roles depend on the provider below.
-  github_oidc_arn  = "arn:${local.partition}:iam::${local.account_id}:oidc-provider/${local.github_oidc_url}"
-  ecr_repo_arn     = "arn:${local.partition}:ecr:${var.aws_region}:${local.account_id}:repository/${var.project_name}"
-  deploy_envs      = toset(["staging", "production"])
-  ecr_push_subject = "repo:${var.github_repository}:ref:refs/heads/main"
+  github_oidc_arn = "arn:${local.partition}:iam::${local.account_id}:oidc-provider/${local.github_oidc_url}"
+  ecr_repo_arn    = "arn:${local.partition}:ecr:${var.aws_region}:${local.account_id}:repository/${var.project_name}"
+  deploy_envs     = toset(["staging", "production"])
+  # GitHub's immutable subject adds numeric IDs: repo:owner@123/name@456:...
+  # A deleted and re-created repository with the same name gets new IDs, so it cannot
+  # reuse these roles. Repositories without it use repo:owner/name:...
+  github_subject_prefix = var.github_repository_id == null ? "repo:${var.github_repository}" : format(
+    "repo:%s@%d/%s@%d",
+    split("/", var.github_repository)[0], var.github_owner_id,
+    split("/", var.github_repository)[1], var.github_repository_id,
+  )
+  ecr_push_subject = "${local.github_subject_prefix}:ref:refs/heads/main"
 }
 
 resource "aws_iam_openid_connect_provider" "github" {
@@ -86,7 +97,7 @@ data "aws_iam_policy_document" "trust_deploy" {
     condition {
       test     = "StringEquals"
       variable = "${local.github_oidc_url}:sub"
-      values   = ["repo:${var.github_repository}:environment:${each.key}"]
+      values   = ["${local.github_subject_prefix}:environment:${each.key}"]
     }
   }
 }
