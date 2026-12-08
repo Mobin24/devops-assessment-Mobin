@@ -1,0 +1,526 @@
+# Phase 0B / step 3.4 - bootstrap terraform plan
+# Captured: 2026-12-08T07:16:42Z  Terraform 1.17.2
+# AWS account ID masked as <ACCOUNT_ID>.
+
+$ terraform fmt -check && terraform validate
+Success! The configuration is valid.
+
+
+$ terraform plan -var state_bucket_name=devops-assessment-mobin-tfstate-apse1 -var github_repository=Mobin24/devops-assessment-Mobin -out=bootstrap.tfplan
+data.aws_partition.current: Reading...
+data.aws_caller_identity.current: Reading...
+data.aws_partition.current: Read complete after 0s [id=aws]
+data.aws_iam_policy_document.state_tls_only: Reading...
+data.aws_iam_policy_document.state_tls_only: Read complete after 0s [id=1749506028]
+data.aws_caller_identity.current: Read complete after 0s [id=<ACCOUNT_ID>]
+data.aws_iam_policy_document.ecr_push: Reading...
+data.aws_iam_policy_document.trust_deploy["staging"]: Reading...
+data.aws_iam_policy_document.trust_deploy["production"]: Reading...
+data.aws_iam_policy_document.trust_ecr_push: Reading...
+data.aws_iam_policy_document.deploy["staging"]: Reading...
+data.aws_iam_policy_document.deploy["production"]: Reading...
+data.aws_iam_policy_document.trust_deploy["production"]: Read complete after 0s [id=1837258441]
+data.aws_iam_policy_document.ecr_push: Read complete after 0s [id=429862842]
+data.aws_iam_policy_document.trust_deploy["staging"]: Read complete after 0s [id=3228397057]
+data.aws_iam_policy_document.trust_ecr_push: Read complete after 0s [id=4243867842]
+data.aws_iam_policy_document.deploy["staging"]: Read complete after 0s [id=1219823141]
+data.aws_iam_policy_document.deploy["production"]: Read complete after 0s [id=3457817231]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+
+Terraform will perform the following actions:
+
+  # aws_ecr_lifecycle_policy.app will be created
+  + resource "aws_ecr_lifecycle_policy" "app" {
+      + id          = (known after apply)
+      + policy      = jsonencode(
+            {
+              + rules = [
+                  + {
+                      + action       = {
+                          + type = "expire"
+                        }
+                      + description  = "Keep the last 10 sha- images"
+                      + rulePriority = 1
+                      + selection    = {
+                          + countNumber   = 10
+                          + countType     = "imageCountMoreThan"
+                          + tagPrefixList = [
+                              + "sha-",
+                            ]
+                          + tagStatus     = "tagged"
+                        }
+                    },
+                ]
+            }
+        )
+      + region      = "ap-southeast-1"
+      + registry_id = (known after apply)
+      + repository  = "devops-assessment"
+    }
+
+  # aws_ecr_repository.app will be created
+  + resource "aws_ecr_repository" "app" {
+      + arn                  = (known after apply)
+      + force_delete         = false
+      + id                   = (known after apply)
+      + image_tag_mutability = "IMMUTABLE"
+      + name                 = "devops-assessment"
+      + region               = "ap-southeast-1"
+      + registry_id          = (known after apply)
+      + repository_url       = (known after apply)
+      + tags_all             = {
+          + "ManagedBy" = "terraform"
+          + "Project"   = "devops-assessment"
+          + "Stack"     = "bootstrap"
+        }
+
+      + encryption_configuration {
+          + encryption_type = "AES256"
+          + kms_key         = (known after apply)
+        }
+
+      + image_scanning_configuration {
+          + scan_on_push = true
+        }
+    }
+
+  # aws_iam_openid_connect_provider.github[0] will be created
+  + resource "aws_iam_openid_connect_provider" "github" {
+      + arn             = (known after apply)
+      + client_id_list  = [
+          + "sts.amazonaws.com",
+        ]
+      + id              = (known after apply)
+      + tags_all        = {
+          + "ManagedBy" = "terraform"
+          + "Project"   = "devops-assessment"
+          + "Stack"     = "bootstrap"
+        }
+      + thumbprint_list = (known after apply)
+      + url             = "https://token.actions.githubusercontent.com"
+    }
+
+  # aws_iam_role.deploy["production"] will be created
+  + resource "aws_iam_role" "deploy" {
+      + arn                   = (known after apply)
+      + assume_role_policy    = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action    = "sts:AssumeRoleWithWebIdentity"
+                      + Condition = {
+                          + StringEquals = {
+                              + "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+                              + "token.actions.githubusercontent.com:sub" = "repo:Mobin24/devops-assessment-Mobin:environment:production"
+                            }
+                        }
+                      + Effect    = "Allow"
+                      + Principal = {
+                          + Federated = "arn:aws:iam::<ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com"
+                        }
+                      + Sid       = "GitHubEnvironmentProductionOnly"
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + create_date           = (known after apply)
+      + description           = "GitHub Actions (environment production) deploys via SSM to production instances"
+      + force_detach_policies = false
+      + id                    = (known after apply)
+      + managed_policy_arns   = (known after apply)
+      + max_session_duration  = 3600
+      + name                  = "devops-assessment-deploy-production"
+      + name_prefix           = (known after apply)
+      + path                  = "/"
+      + tags_all              = {
+          + "ManagedBy" = "terraform"
+          + "Project"   = "devops-assessment"
+          + "Stack"     = "bootstrap"
+        }
+      + unique_id             = (known after apply)
+
+      + inline_policy (known after apply)
+    }
+
+  # aws_iam_role.deploy["staging"] will be created
+  + resource "aws_iam_role" "deploy" {
+      + arn                   = (known after apply)
+      + assume_role_policy    = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action    = "sts:AssumeRoleWithWebIdentity"
+                      + Condition = {
+                          + StringEquals = {
+                              + "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+                              + "token.actions.githubusercontent.com:sub" = "repo:Mobin24/devops-assessment-Mobin:environment:staging"
+                            }
+                        }
+                      + Effect    = "Allow"
+                      + Principal = {
+                          + Federated = "arn:aws:iam::<ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com"
+                        }
+                      + Sid       = "GitHubEnvironmentStagingOnly"
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + create_date           = (known after apply)
+      + description           = "GitHub Actions (environment staging) deploys via SSM to staging instances"
+      + force_detach_policies = false
+      + id                    = (known after apply)
+      + managed_policy_arns   = (known after apply)
+      + max_session_duration  = 3600
+      + name                  = "devops-assessment-deploy-staging"
+      + name_prefix           = (known after apply)
+      + path                  = "/"
+      + tags_all              = {
+          + "ManagedBy" = "terraform"
+          + "Project"   = "devops-assessment"
+          + "Stack"     = "bootstrap"
+        }
+      + unique_id             = (known after apply)
+
+      + inline_policy (known after apply)
+    }
+
+  # aws_iam_role.ecr_push will be created
+  + resource "aws_iam_role" "ecr_push" {
+      + arn                   = (known after apply)
+      + assume_role_policy    = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action    = "sts:AssumeRoleWithWebIdentity"
+                      + Condition = {
+                          + StringEquals = {
+                              + "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+                              + "token.actions.githubusercontent.com:sub" = "repo:Mobin24/devops-assessment-Mobin:ref:refs/heads/main"
+                            }
+                        }
+                      + Effect    = "Allow"
+                      + Principal = {
+                          + Federated = "arn:aws:iam::<ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com"
+                        }
+                      + Sid       = "GitHubMainBranchOnly"
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + create_date           = (known after apply)
+      + description           = "GitHub Actions (main branch) pushes images to devops-assessment"
+      + force_detach_policies = false
+      + id                    = (known after apply)
+      + managed_policy_arns   = (known after apply)
+      + max_session_duration  = 3600
+      + name                  = "devops-assessment-ecr-push"
+      + name_prefix           = (known after apply)
+      + path                  = "/"
+      + tags_all              = {
+          + "ManagedBy" = "terraform"
+          + "Project"   = "devops-assessment"
+          + "Stack"     = "bootstrap"
+        }
+      + unique_id             = (known after apply)
+
+      + inline_policy (known after apply)
+    }
+
+  # aws_iam_role_policy.deploy["production"] will be created
+  + resource "aws_iam_role_policy" "deploy" {
+      + id          = (known after apply)
+      + name        = "deploy-production"
+      + name_prefix = (known after apply)
+      + policy      = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action   = "ssm:SendCommand"
+                      + Effect   = "Allow"
+                      + Resource = "arn:aws:ssm:ap-southeast-1::document/AWS-RunShellScript"
+                      + Sid      = "RunShellScriptDocumentOnly"
+                    },
+                  + {
+                      + Action    = "ssm:SendCommand"
+                      + Condition = {
+                          + StringEquals = {
+                              + "ssm:resourceTag/Environment" = "production"
+                              + "ssm:resourceTag/Project"     = "devops-assessment"
+                            }
+                        }
+                      + Effect    = "Allow"
+                      + Resource  = "arn:aws:ec2:ap-southeast-1:<ACCOUNT_ID>:instance/*"
+                      + Sid       = "OnlyInstancesTaggedForThisEnvironment"
+                    },
+                  + {
+                      + Action   = [
+                          + "ssm:ListCommands",
+                          + "ssm:ListCommandInvocations",
+                          + "ssm:GetCommandInvocation",
+                          + "ssm:DescribeInstanceInformation",
+                        ]
+                      + Effect   = "Allow"
+                      + Resource = "*"
+                      + Sid      = "ReadCommandResults"
+                    },
+                  + {
+                      + Action   = [
+                          + "ssm:RemoveTagsFromResource",
+                          + "ssm:AddTagsToResource",
+                          + "ec2:DeleteTags",
+                          + "ec2:CreateTags",
+                        ]
+                      + Effect   = "Deny"
+                      + Resource = "*"
+                      + Sid      = "NeverModifyTags"
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + role        = (known after apply)
+    }
+
+  # aws_iam_role_policy.deploy["staging"] will be created
+  + resource "aws_iam_role_policy" "deploy" {
+      + id          = (known after apply)
+      + name        = "deploy-staging"
+      + name_prefix = (known after apply)
+      + policy      = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action   = "ssm:SendCommand"
+                      + Effect   = "Allow"
+                      + Resource = "arn:aws:ssm:ap-southeast-1::document/AWS-RunShellScript"
+                      + Sid      = "RunShellScriptDocumentOnly"
+                    },
+                  + {
+                      + Action    = "ssm:SendCommand"
+                      + Condition = {
+                          + StringEquals = {
+                              + "ssm:resourceTag/Environment" = "staging"
+                              + "ssm:resourceTag/Project"     = "devops-assessment"
+                            }
+                        }
+                      + Effect    = "Allow"
+                      + Resource  = "arn:aws:ec2:ap-southeast-1:<ACCOUNT_ID>:instance/*"
+                      + Sid       = "OnlyInstancesTaggedForThisEnvironment"
+                    },
+                  + {
+                      + Action   = [
+                          + "ssm:ListCommands",
+                          + "ssm:ListCommandInvocations",
+                          + "ssm:GetCommandInvocation",
+                          + "ssm:DescribeInstanceInformation",
+                        ]
+                      + Effect   = "Allow"
+                      + Resource = "*"
+                      + Sid      = "ReadCommandResults"
+                    },
+                  + {
+                      + Action   = [
+                          + "ssm:RemoveTagsFromResource",
+                          + "ssm:AddTagsToResource",
+                          + "ec2:DeleteTags",
+                          + "ec2:CreateTags",
+                        ]
+                      + Effect   = "Deny"
+                      + Resource = "*"
+                      + Sid      = "NeverModifyTags"
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + role        = (known after apply)
+    }
+
+  # aws_iam_role_policy.ecr_push will be created
+  + resource "aws_iam_role_policy" "ecr_push" {
+      + id          = (known after apply)
+      + name        = "ecr-push"
+      + name_prefix = (known after apply)
+      + policy      = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action   = "ecr:GetAuthorizationToken"
+                      + Effect   = "Allow"
+                      + Resource = "*"
+                      + Sid      = "EcrLogin"
+                    },
+                  + {
+                      + Action   = [
+                          + "ecr:UploadLayerPart",
+                          + "ecr:PutImage",
+                          + "ecr:ListImages",
+                          + "ecr:InitiateLayerUpload",
+                          + "ecr:GetDownloadUrlForLayer",
+                          + "ecr:DescribeImages",
+                          + "ecr:CompleteLayerUpload",
+                          + "ecr:BatchGetImage",
+                          + "ecr:BatchCheckLayerAvailability",
+                        ]
+                      + Effect   = "Allow"
+                      + Resource = "arn:aws:ecr:ap-southeast-1:<ACCOUNT_ID>:repository/devops-assessment"
+                      + Sid      = "PushAndInspectThisRepository"
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + role        = (known after apply)
+    }
+
+  # aws_s3_bucket.state will be created
+  + resource "aws_s3_bucket" "state" {
+      + acceleration_status         = (known after apply)
+      + acl                         = (known after apply)
+      + arn                         = (known after apply)
+      + bucket                      = "devops-assessment-mobin-tfstate-apse1"
+      + bucket_domain_name          = (known after apply)
+      + bucket_namespace            = (known after apply)
+      + bucket_prefix               = (known after apply)
+      + bucket_region               = (known after apply)
+      + bucket_regional_domain_name = (known after apply)
+      + force_destroy               = false
+      + hosted_zone_id              = (known after apply)
+      + id                          = (known after apply)
+      + object_lock_enabled         = (known after apply)
+      + policy                      = (known after apply)
+      + region                      = "ap-southeast-1"
+      + request_payer               = (known after apply)
+      + tags_all                    = {
+          + "ManagedBy" = "terraform"
+          + "Project"   = "devops-assessment"
+          + "Stack"     = "bootstrap"
+        }
+      + website_domain              = (known after apply)
+      + website_endpoint            = (known after apply)
+
+      + cors_rule (known after apply)
+
+      + grant (known after apply)
+
+      + lifecycle_rule (known after apply)
+
+      + logging (known after apply)
+
+      + object_lock_configuration (known after apply)
+
+      + replication_configuration (known after apply)
+
+      + server_side_encryption_configuration (known after apply)
+
+      + versioning (known after apply)
+
+      + website (known after apply)
+    }
+
+  # aws_s3_bucket_ownership_controls.state will be created
+  + resource "aws_s3_bucket_ownership_controls" "state" {
+      + bucket = (known after apply)
+      + id     = (known after apply)
+      + region = "ap-southeast-1"
+
+      + rule {
+          + object_ownership = "BucketOwnerEnforced"
+        }
+    }
+
+  # aws_s3_bucket_policy.state will be created
+  + resource "aws_s3_bucket_policy" "state" {
+      + bucket = (known after apply)
+      + id     = (known after apply)
+      + policy = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action    = "s3:*"
+                      + Condition = {
+                          + Bool = {
+                              + "aws:SecureTransport" = "false"
+                            }
+                        }
+                      + Effect    = "Deny"
+                      + Principal = "*"
+                      + Resource  = [
+                          + "arn:aws:s3:::devops-assessment-mobin-tfstate-apse1/*",
+                          + "arn:aws:s3:::devops-assessment-mobin-tfstate-apse1",
+                        ]
+                      + Sid       = "DenyInsecureTransport"
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + region = "ap-southeast-1"
+    }
+
+  # aws_s3_bucket_public_access_block.state will be created
+  + resource "aws_s3_bucket_public_access_block" "state" {
+      + block_public_acls       = true
+      + block_public_policy     = true
+      + bucket                  = (known after apply)
+      + id                      = (known after apply)
+      + ignore_public_acls      = true
+      + region                  = "ap-southeast-1"
+      + restrict_public_buckets = true
+    }
+
+  # aws_s3_bucket_server_side_encryption_configuration.state will be created
+  + resource "aws_s3_bucket_server_side_encryption_configuration" "state" {
+      + bucket = (known after apply)
+      + id     = (known after apply)
+      + region = "ap-southeast-1"
+
+      + rule {
+          + blocked_encryption_types = (known after apply)
+          + bucket_key_enabled       = (known after apply)
+
+          + apply_server_side_encryption_by_default {
+              + kms_master_key_id = (known after apply)
+              + sse_algorithm     = "AES256"
+            }
+        }
+    }
+
+  # aws_s3_bucket_versioning.state will be created
+  + resource "aws_s3_bucket_versioning" "state" {
+      + bucket = (known after apply)
+      + id     = (known after apply)
+      + region = "ap-southeast-1"
+
+      + versioning_configuration {
+          + mfa_delete = (known after apply)
+          + status     = "Enabled"
+        }
+    }
+
+Plan: 15 to add, 0 to change, 0 to destroy.
+
+Changes to Outputs:
+  + aws_region               = "ap-southeast-1"
+  + deploy_role_arns         = {
+      + production = (known after apply)
+      + staging    = (known after apply)
+    }
+  + ecr_push_role_arn        = (known after apply)
+  + ecr_repository_name      = "devops-assessment"
+  + ecr_repository_url       = (known after apply)
+  + github_oidc_provider_arn = "arn:aws:iam::<ACCOUNT_ID>:oidc-provider/token.actions.githubusercontent.com"
+  + state_bucket_name        = "devops-assessment-mobin-tfstate-apse1"
+
+─────────────────────────────────────────────────────────────────────────────
+
+Saved the plan to: bootstrap.tfplan
+
+To perform exactly these actions, run the following command to apply:
+    terraform apply "bootstrap.tfplan"
