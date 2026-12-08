@@ -1,0 +1,45 @@
+# Phase 5 / step 7.13: destroy staging after all evidence was collected. Account ID masked.
+# Date: 2026-12-08. Approved destroy plan: 0 to add, 0 to change, 9 to destroy.
+
+$ terraform -chdir=terraform/infra init -reconfigure -backend-config=envs/staging.backend.hcl
+$ terraform -chdir=terraform/infra plan -destroy -var-file=envs/staging.tfvars -out=staging-destroy.tfplan
+$ terraform -chdir=terraform/infra apply staging-destroy.tfplan
+aws_vpc_security_group_ingress_rule.app["0.0.0.0/0"]: Destroying... [id=sgr-065d19d42212b6e1d]
+aws_iam_role_policy.instance: Destroying... [id=devops-assessment-staging-instance:app-runtime]
+aws_vpc_security_group_egress_rule.https: Destroying... [id=sgr-06a893e4e6f9c1cf3]
+aws_iam_role_policy_attachment.ssm_core: Destroying... [id=devops-assessment-staging-instance/arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore]
+aws_instance.app: Destroying... [id=i-07a09f3d3d3d21ff1]
+aws_vpc_security_group_egress_rule.https: Destruction complete after 0s
+aws_vpc_security_group_ingress_rule.app["0.0.0.0/0"]: Destruction complete after 0s
+aws_iam_role_policy.instance: Destruction complete after 2s
+aws_iam_role_policy_attachment.ssm_core: Destruction complete after 2s
+aws_instance.app: Destruction complete after 30s
+aws_iam_instance_profile.instance: Destroying... [id=devops-assessment-staging-instance]
+aws_cloudwatch_log_group.app: Destroying... [id=/devops-assessment/staging]
+aws_security_group.app: Destroying... [id=sg-023fb8f3c0d357f9b]
+aws_cloudwatch_log_group.app: Destruction complete after 1s
+aws_security_group.app: Destruction complete after 1s
+aws_iam_instance_profile.instance: Destruction complete after 1s
+aws_iam_role.instance: Destroying... [id=devops-assessment-staging-instance]
+aws_iam_role.instance: Destruction complete after 2s
+Apply complete! Resources: 0 added, 0 changed, 9 destroyed.
+
+$ gh variable set STAGING_DEPLOY_ENABLED --body false
+STAGING_DEPLOY_ENABLED	false
+PRODUCTION_DEPLOY_ENABLED	false
+
+# Checks after the destroy
+$ aws ec2 describe-instances --filters Name=tag:Project,Values=devops-assessment
+i-07a09f3d3d3d21ff1	terminated
+$ aws ec2 describe-security-groups --filters Name=tag:Project,Values=devops-assessment
+(none)
+$ aws logs describe-log-groups --log-group-name-prefix /devops-assessment
+(none)
+$ aws iam list-roles   # roles starting with devops-assessment
+devops-assessment-deploy-production	devops-assessment-deploy-staging	devops-assessment-ecr-push   (bootstrap CI roles, kept until Phase 7; the instance role is gone)
+$ terraform -chdir=terraform/infra state list | wc -l
+0
+$ curl http://<staging-ip>/
+(no answer)
+
+# Still in place on purpose: bootstrap stack (S3 state bucket, ECR repository with images, OIDC provider, 3 CI roles). Removed in Phase 7.
