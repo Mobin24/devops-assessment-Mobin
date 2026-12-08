@@ -1,0 +1,8 @@
+# Review is requested from the owner on every pull request. The paths below decide what
+# runs in CI, what reaches AWS and what runs as root on the servers.
+*                   @Mobin24
+/.github/           @Mobin24
+/terraform/         @Mobin24
+/scripts/           @Mobin24
+/k8s/               @Mobin24
+/Dockerfile         @Mobin24

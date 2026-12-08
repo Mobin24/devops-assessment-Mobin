@@ -4,21 +4,6 @@ A small FastAPI service taken from source code to a production-ready, secure and
 Docker, GitHub Actions (OIDC to AWS), Terraform on AWS EC2, Kubernetes on kind, and a full
 Prometheus / Grafana / Loki / Alloy / Node Exporter / cAdvisor stack.
 
-<!-- TODO(Phase 7): remove this status table before submission. -->
-## Implementation status (temporary)
-
-| Phase | Scope | Status |
-|---|---|---|
-| 0A | Repository foundation | Done |
-| 1 | Application, tests, Docker, Compose | Done |
-| 0B | Terraform bootstrap (state, ECR, OIDC, IAM) | Applied; least privilege proven with live tests (section 14) |
-| 2 | Observability and monitoring | Done |
-| 3 | Health script, systemd timer, PR CI | Done |
-| 4 | AWS infrastructure with Terraform | Done; staging applied, tested and destroyed; production plan only |
-| 5 | CD, deployment, smoke test, rollback | Done |
-| 6 | Kubernetes (kind) | Done |
-| 7 | Final documentation and cleanup | Not started |
-
 ## Table of contents
 
 1. [Overview](#1-overview)
@@ -41,12 +26,84 @@ Prometheus / Grafana / Loki / Alloy / Node Exporter / cAdvisor stack.
 
 ## 1. Overview
 
-<!-- TODO(Phase 7): final summary of what was built and links to evidence. -->
+| Area | What is here | Where |
+|---|---|---|
+| **Application** | FastAPI service with `/`, `/health` and Prometheus `/metrics`, JSON logs, strict config checks, graceful shutdown | [section 4](#4-prerequisites-and-running-locally) |
+| **Container** | multi-stage build on distroless Python 3.11, non-root, read-only, base pinned by digest, `HEALTHCHECK` without a shell | [section 4](#docker-image) |
+| **Observability** | Prometheus, Grafana (3 provisioned dashboards), Loki + Alloy for logs, Node Exporter, cAdvisor, 4 alert rules | [section 5](#5-observability-stack) |
+| **Health script** | Bash check of CPU, memory and disk with thresholds, JSON output, log rotation, run every 5 minutes by a systemd timer | [section 7](#7-system-health-script) |
+| **CI** | 4 required checks on every PR: lint and tests, Dockerfile and shell lint, build + Trivy scan + health check, version bump | [section 8](#pull-request-checks) |
+| **CD** | multi-arch image to ECR through GitHub OIDC (no AWS keys anywhere), deploy over SSM with smoke test and automatic rollback, manual rollback, production behind a reviewer | [section 8](#main-pipeline-continuous-delivery), [section 14](#14-deployment-and-rollback-strategy) |
+| **Infrastructure** | Terraform: bootstrap stack (state bucket, ECR, OIDC roles) and one infra stack for staging and production (EC2, security group without SSH, least-privilege roles, CloudWatch Logs) | [section 13](#13-infrastructure-as-code-terraform) |
+| **Kubernetes** | kind cluster with Kustomize: 2+ replicas, probes, limits, non-root, Ingress, HPA; zero-downtime update and rollback shown | [section 10](#10-kubernetes-deployment) |
+
+Everything claimed here was run, and the output is in [`docs/evidence/`](docs/evidence)
+(one file per check, named by phase) and [`docs/screenshots/`](docs/screenshots). Staging
+on AWS was applied, tested with seven deploy and rollback scenarios, and destroyed;
+production was planned but not applied.
 
 ## 2. Architecture
 
-<!-- TODO(Phase 7): diagram covering Code Commit -> CI (lint, test, scan) -> Registry -> EC2,
-     the Kubernetes deployment flow, and metrics/log flow into Grafana. -->
+```mermaid
+flowchart LR
+    dev([Developer]) -->|pull request| prci
+
+    subgraph gh["GitHub Actions"]
+        prci["PR CI<br/>ruff + pytest<br/>hadolint + shellcheck<br/>build + Trivy + health<br/>VERSION check"]
+        cd["CD on main<br/>build amd64 + arm64"]
+        prci -->|"4 checks green,<br/>squash merge"| cd
+    end
+
+    subgraph aws["AWS ap-southeast-1"]
+        oidc{{"OIDC roles<br/>ecr-push / deploy-staging /<br/>deploy-production"}}
+        ecr[("ECR<br/>immutable tags<br/>sha-… and x.y.z")]
+        ssm["SSM Run Command<br/>deploy.sh"]
+        subgraph ec2s["EC2 per environment (Terraform)"]
+            ec2["Docker: app container<br/>port 80, no SSH"]
+        end
+        cw[("CloudWatch Logs")]
+    end
+
+    cd -->|"short-lived credentials"| oidc
+    cd -->|push| ecr
+    cd -->|"staging, then production<br/>after reviewer approval"| ssm
+    ssm -->|"pull, swap, smoke test,<br/>rollback on failure"| ec2
+    ecr -->|pull| ec2
+    ec2 -->|awslogs driver| cw
+
+    subgraph local["Local machine"]
+        subgraph compose["Docker Compose"]
+            app["app :8080"]
+            prom["Prometheus"]
+            alloy["Alloy"]
+            loki[("Loki")]
+            graf["Grafana :3000"]
+            node["Node Exporter"]
+            cadv["cAdvisor"]
+        end
+        subgraph kind["kind cluster"]
+            ing["ingress-nginx :8081"] --> svc["Service"] --> pods["Deployment<br/>2-5 pods (HPA)"]
+        end
+    end
+
+    prom -->|"scrape /metrics"| app
+    prom -->|scrape| node
+    prom -->|scrape| cadv
+    alloy -->|"container logs"| loki
+    graf --> prom
+    graf --> loki
+    dev -->|"docker build + kind load"| pods
+```
+
+- **Delivery** (top): a pull request must pass four checks; the merge to `main` builds one
+  multi-arch image, tags it with the commit SHA and the version, pushes it to ECR and
+  deploys it over SSM to the EC2 instance of each environment. Every AWS call uses
+  short-lived OIDC credentials limited to one job's purpose.
+- **Kubernetes** (bottom right): the same image is loaded into kind and served by a
+  Deployment behind ingress-nginx, scaled by the HPA.
+- **Observability** (bottom left): Prometheus scrapes the app, the host and the containers;
+  Alloy ships container logs to Loki; Grafana shows both and Prometheus evaluates the
+  alert rules. On EC2 the container logs go to CloudWatch Logs.
 
 ## 3. Repository layout
 
@@ -135,6 +192,9 @@ Every file, with what it is for:
 │   ├── workflows/
 │   │   ├── pr-ci.yml                 4 required checks on every pull request
 │   │   └── cd-main.yml               build multi-arch image, push to ECR, deploy, rollback
+│   ├── dependabot.yml                weekly updates for actions, base images, Python,
+│   │                                 Compose images and Terraform providers
+│   ├── CODEOWNERS                    review is requested on every change
 │   └── pull_request_template.md
 │
 ├── terraform/
@@ -150,6 +210,10 @@ Every file, with what it is for:
     │                                 (p0b-…, p1-…, … p5-…: one prefix per phase)
     ├── screenshots/                  dashboards, alerts, CI runs, deploys, CloudWatch
     └── iam/operator-policy.json      permissions of the human operator who runs Terraform
+
+CHANGELOG.md                          what changed in each release (1.0.0 to 1.0.3)
+SECURITY.md                           how to report a vulnerability
+LICENSE                               MIT
 ```
 
 Files that are never committed: `.env`, `.env.k8s`, `*.tfstate`, `*.tfplan`, `.terraform/`
@@ -166,7 +230,16 @@ Files that are never committed: `.env`, `.env.k8s`, `*.tfstate`, `*.tfplan`, `.t
 | [uv](https://docs.astral.sh/uv/) (optional) | 0.13 | Creating a Python 3.11 virtualenv when the system Python is different |
 | git, curl, jq | any recent | Cloning, calling endpoints, reading JSON |
 
-<!-- TODO(Phase 0B-6): terraform, aws cli, kind, kubectl, shellcheck. -->
+Only for the cloud and Kubernetes parts:
+
+| Tool | Version used | Needed for |
+|---|---|---|
+| Terraform | 1.17 (1.10 or newer: S3 native state locking) | `terraform/` (section 13) |
+| AWS CLI | v2 (2.35) with credentials of an operator user ([policy](docs/iam/operator-policy.json)) | Terraform, manual rollback |
+| GitHub CLI `gh` | any recent | setting repository variables |
+| kind | 0.33 | local Kubernetes cluster (section 10) |
+| kubectl | 1.37 | Kubernetes (section 10) |
+| shellcheck | 0.11 (or its Docker image, as in CI) | checking the shell scripts locally |
 
 ### Run the app with Docker Compose
 
@@ -180,7 +253,7 @@ docker compose ps               # STATUS shows "(healthy)" after about 10 s
 
 ```bash
 $ curl -s localhost:8080/
-{"message":"Hello from DevOps Task!","status":"running","version":"1.0.0"}
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.3"}
 
 $ curl -s localhost:8080/health
 {"status":"ok"}
@@ -875,13 +948,85 @@ agree again.
 
 ## 11. Design decisions
 
-<!-- TODO(Phase 7): distroless vs Alpine, EC2 vs ECS vs EKS, ECR vs GHCR, SSM vs SSH, tagging,
-     secrets, Loki labels, kind vs minikube, how deploy.sh reaches the server. -->
+| Decision | Chosen | Instead of | Why |
+|---|---|---|---|
+| Base image | **distroless Python 3.11** (`nonroot`) | Alpine, `python:slim` | No shell, no package manager, far fewer packages to patch and scan. Alpine's musl libc often needs wheels to be compiled and behaves differently from glibc. The cost: no `curl` for health checks (solved with `python -m app.healthcheck`) and no shell for debugging |
+| Compute | **one EC2 instance per environment, Docker** | ECS Fargate, EKS | The task asks for EC2. For one small service ECS would be the next step (rolling deploys and a load balancer built in); EKS costs about $73/month for the control plane alone before any node |
+| Registry | **ECR** | GHCR, Docker Hub | Same account and region as the servers: the instance pulls with its IAM role (credential helper), no registry password on the server, immutable tags and scan on push |
+| Server access | **SSM Run Command** | SSH from CI | No port 22, no SSH key to store in GitHub or rotate, every command is logged in SSM and CloudTrail, and IAM decides which role reaches which instance (by tag) |
+| How `deploy.sh` reaches the server | **sent with every deploy** (base64 in the SSM command) | baked into the AMI or user data, copied by S3 | The version in the repository is always the one that runs; no drift between servers, no extra bucket. Limit: the size of an SSM command (section 14) |
+| Image tags | **`sha-<40 hex>` + `x.y.z`**, immutable, no `latest` | `latest`, short SHA | A deploy names one exact build; the version is for people. Immutable tags make "which image is running" a question with one answer |
+| CI vs CD | **two workflows**: `pr-ci.yml` (no credentials) and `cd-main.yml` (OIDC) | one workflow with conditions | Code from a pull request, including from a fork, never runs where AWS credentials exist |
+| Secrets | **none stored**: OIDC for CI, instance role for EC2, Grafana password in a git-ignored `.env`, Kubernetes Secret created from a git-ignored file | GitHub secrets with AWS keys | Nothing long-lived can leak because nothing long-lived exists. Role ARNs are identifiers, so they are plain variables |
+| IAM | **three roles** (push, deploy staging, deploy production), each trusting exactly one GitHub subject | one CI role | A compromised staging job cannot touch production or the registry (proven live, section 14) |
+| Terraform state | **S3 with native locking**, one state per environment; bootstrap state local | DynamoDB lock table, one shared state | Terraform 1.10+ locks with a conditional write, so no extra table. Separate states mean a staging apply can never change production |
+| Network | **default VPC**, public subnet, only port 80 in, only 443 out | custom VPC with private subnets and NAT | Allowed by the task and saves a NAT gateway (about $43/month plus data processing). With a load balancer, the instance would move to a private subnet |
+| Loki labels | **`container`, `service`, `level` only**; `route` and `status` as structured metadata | path or status as labels | Bounded stream count (a few dozen) whatever the traffic; high-cardinality fields are parsed at query time |
+| Local Kubernetes | **kind** | minikube, k3d | Runs as Docker containers (no VM), starts in under a minute, has an official ingress-nginx setup and is what Kubernetes itself uses for CI |
+| Kubernetes config | **plain YAML + Kustomize** | Helm | Fewer moving parts for one service; the image tag lives in one place. Helm would pay off with several environments or packages to share |
 
 ## 12. Security considerations
 
-<!-- TODO(Phase 7): secrets, image scanning, IAM least privilege, network exposure, public /metrics,
-     HTTP only, inactive fault-injection code, SSM root risk. -->
+**Secrets management**
+
+- No AWS access keys exist in GitHub or on servers. CI gets credentials for one job through
+  OIDC; the instance uses its role through IMDSv2 (hop limit 1, so containers cannot read
+  it).
+- The only real secret is the Grafana admin password, in a git-ignored `.env`
+  (`.env.example` holds placeholders). The Kubernetes demo Secret is generated at deploy
+  time and never written to git (section 10).
+- History was scanned for secrets, state files and keys before submission
+  ([`p7-secret-scan.txt`](docs/evidence/p7-secret-scan.txt)). The AWS account ID is masked
+  in all evidence and screenshots.
+
+**Image and supply chain**
+
+- Distroless base pinned by digest, non-root user 65532, no shell.
+- Trivy in every PR: CRITICAL findings block the merge, HIGH findings are reported.
+  Accepted findings have a written reason and an expiry date (section 8). ECR scans again
+  on push.
+- GitHub Actions pinned to commit SHAs, CI tool images pinned to digests, Python
+  dependencies pinned to exact versions, Terraform providers locked with hashes.
+- Dependabot ([`.github/dependabot.yml`](.github/dependabot.yml)) opens a weekly PR per
+  ecosystem to move those pins forward, so pinning does not mean falling behind on fixes.
+  Every such PR goes through the same four checks.
+
+**IAM, least privilege** (details in section 13, live proof in section 14)
+
+| Identity | Can | Cannot |
+|---|---|---|
+| `ecr-push` role | push and read one ECR repository | anything else; only `main` can assume it |
+| `deploy-staging` role | `SendCommand` with `AWS-RunShellScript` to instances tagged for staging | other documents, other instances, ECR, changing tags; only the `staging` environment can assume it |
+| `deploy-production` role | the same for production | only the `production` environment, which needs a reviewer |
+| instance role | pull from one repository, write to its own log group, SSM agent | push images, read other logs |
+
+**Network exposure**
+
+| Port | Where | Exposure |
+|---|---|---|
+| 80 (app) | EC2 | staging: open; production: only `allowed_ingress_cidrs` |
+| 22 (SSH) | EC2 | **closed**, no key pair; access through SSM only |
+| outbound | EC2 | TCP 443 only |
+| 3000 (Grafana), 8080 (app) | local Compose | published on the developer machine; Prometheus, Loki, Alloy and cAdvisor publish no port (section 5) |
+
+**Known risks, accepted and documented**
+
+- **HTTP only.** There is no TLS between users and the instance. Production needs a
+  domain and a certificate: an ALB with ACM, or a reverse proxy with Let's Encrypt
+  (section 16).
+- **Public `/metrics`.** On EC2, `/metrics` is reachable by anyone who can reach port 80.
+  It shows request counts and latencies, no personal data. Production would block it at
+  the proxy or load balancer, or serve it on a separate port only Prometheus can reach.
+- **Fault-injection code is present but inactive.** The local alerting demo can make the
+  app return errors. It needs two exact settings (`FAULT_INJECTION_ENABLED=true` and
+  `ENVIRONMENT=local`) plus a request header. Terraform, `deploy.sh` and the Kubernetes
+  ConfigMap never set the first and always set a different environment, and tests cover
+  every combination ([`p1-pytest-coverage.txt`](docs/evidence/p1-pytest-coverage.txt)).
+- **SSM runs as root.** Whoever can assume a deploy role can run any command on that
+  environment's server; merging to `main` is therefore a production-grade action, which is
+  why branch protection applies to admins too (section 14).
+- **Account ID in CI logs.** It appears once per CD job inside a role ARN; an account ID is
+  an identifier, not a credential (section 14).
 
 ## 13. Infrastructure as code (Terraform)
 
@@ -1083,7 +1228,7 @@ Every case below ran through the real pipeline against the real staging instance
 | **A** | Normal deploy of 1.0.1 (merge to main) | Image built for amd64 + arm64, pushed, deployed through SSM, smoke tests passed. About **3 s** without service between stopping the old container and the new one answering. | [log](docs/evidence/p5-scenario-A-deploy.txt), [build](docs/evidence/p5-build-push-log.txt), [screenshot](docs/screenshots/p5-deploy-success.png) |
 | **B** | Rerun of the same commit | Build **skipped** (both tags already in ECR), deploy answered `unchanged`, nothing restarted. | [log](docs/evidence/p5-scenario-B-rerun.txt), [screenshot](docs/screenshots/p5-scenario-B-rerun.png) |
 | **C** | Image change without a `VERSION` bump | Failed **before building**: "version 1.0.1 is already used by another image. Bump VERSION." Nothing pushed. | [log](docs/evidence/p5-scenario-C-no-version-bump.txt) |
-| **D** | Broken release (failure drill) | 1.0.2 needed a new required setting, `FEATURE_FLAGS_URL`. It passed CI but crashed on start in staging after 3 s. `deploy.sh` printed the error, **started 1.0.1 again**, checked it and failed the run. Staging kept serving 1.0.1. Fixed forward with a revert released as 1.0.3. | [log](docs/evidence/p5-scenario-D-failure-drill.txt), [screenshot](docs/screenshots/p5-scenario-D-rollback.png) |
+| **D** | Broken release (failure drill) | 1.0.2 needed a new required setting, `FEATURE_FLAGS_URL`. It passed CI but crashed on start in staging after 3 s. `deploy.sh` printed the error, **started 1.0.1 again**, checked it and failed the run. Staging kept serving 1.0.1. The drill commit is [#15](https://github.com/Mobin24/devops-assessment-Mobin/pull/15) on purpose; it was reverted and released as 1.0.3 in [#16](https://github.com/Mobin24/devops-assessment-Mobin/pull/16). | [log](docs/evidence/p5-scenario-D-failure-drill.txt), [screenshot](docs/screenshots/p5-scenario-D-rollback.png) |
 | **E** | Manual rollback | *Run workflow → rollback → staging*: 1.0.3 → 1.0.1 with the same checks. | [log](docs/evidence/p5-scenario-E-manual-rollback.txt), [screenshot](docs/screenshots/p5-scenario-E-manual-rollback.png) |
 | **F** | Two rollbacks started 3 s apart | The second run stayed **pending** until the first finished, then toggled 1.0.1 → 1.0.3. No overlap. | [log](docs/evidence/p5-scenario-F-concurrency.txt) |
 | **G** | Logs in CloudWatch | Every container start (first boot, deploys, rollbacks) and the 1.0.2 `ConfigError` are in `/devops-assessment/staging`. | [log](docs/evidence/p5-scenario-G-cloudwatch.txt), [screenshot](docs/screenshots/p5-scenario-G-cloudwatch.png) |
@@ -1141,12 +1286,101 @@ permission), so these live tests replace it.
 
 ## 15. Monthly AWS cost estimate
 
-<!-- TODO(Phase 7): itemised estimate with stated assumptions and pricing date. -->
+On-demand prices for **Asia Pacific (Singapore)** from the AWS public price list,
+publication of **2026-12-07**, for a month of 730 hours. Taxes not included.
+
+**Production as built here** (one environment):
+
+| Item | Assumption | Price | Per month |
+|---|---|---|---|
+| EC2 `t3.micro`, Linux | 24/7, CPU credits `standard` (no surplus credit charges) | $0.0132 / hour | $9.64 |
+| EBS gp3 root volume | 10 GB, baseline IOPS and throughput (included) | $0.096 / GB-month | $0.96 |
+| Public IPv4 address | one, in use 24/7 | $0.005 / hour | $3.65 |
+| CloudWatch Logs | 1 GB ingested, 30-day retention (about 1 GB stored) | $0.70 / GB in, $0.03 / GB-month | $0.73 |
+| ECR storage | about 0.3 GB (lifecycle keeps 10 images, 2 architectures) | $0.10 / GB-month | $0.03 |
+| S3 Terraform state | a few KB, versioned | $0.025 / GB-month | < $0.01 |
+| Data transfer out | under 100 GB/month, inside the AWS free allowance | $0.12 / GB above it | $0.00 |
+| SSM Run Command, OIDC, IAM | | free | $0.00 |
+| GitHub Actions | public repository | free | $0.00 |
+| **Total** | | | **about $15** |
+
+- **Staging running all the time** adds almost the same again (about $14, with 7-day log
+  retention), so about **$29 for both**. Run only during tests, as here, staging costs a few
+  cents per day.
+- **Savings**: a 1-year Savings Plan or reserved instance lowers the EC2 line by roughly a
+  third; an Elastic IP does not save money (it costs the same $0.005 per hour).
+- **What a production upgrade would cost**: two instances behind an Application Load
+  Balancer (zero-downtime deploys, HTTPS with a free ACM certificate) adds about $18.40 for
+  the load balancer ($0.0252 / hour) plus about $5.84 for one capacity unit
+  ($0.008 / LCU-hour) plus the second instance (about $14), so roughly **$53 per month**.
+  A NAT gateway for private subnets would add about $43 more ($0.059 / hour) plus its data processing charge.
+
+Prices change; check the [AWS pricing calculator](https://calculator.aws/) before relying
+on these numbers.
 
 ## 16. What I would improve with more time
 
-<!-- TODO(Phase 7): honest limitations and next steps. Include: move to a Debian 13 distroless base to clear the HIGH findings (see section 8, Trivy). -->
+**Limitations of what is here**
+
+- **Not zero downtime on EC2.** One instance and one port: a deploy has about 3 seconds
+  without service (scenario A). Fix: two instances behind an ALB with a rolling or
+  blue/green deploy, or ECS, which does this out of the box. (On Kubernetes the update is
+  already zero downtime, section 10.)
+- **No HTTPS.** Needs a domain; then an ALB with an ACM certificate.
+- **Public `/metrics`** on EC2 (section 12).
+- **Default VPC with a public instance.** A custom VPC with private subnets for the
+  instances and only the load balancer in public subnets would be the production layout.
+- **One AWS account** for staging and production, separated by IAM tags and roles. Separate
+  accounts (AWS Organizations) give a much harder boundary.
+- **HIGH findings in the base image.** Several HIGH CVEs have Debian fixes that the
+  `python3-debian12` distroless image does not include yet; moving to the Debian 13 based
+  distroless image would clear most of them (section 8, Trivy).
+- **IAM policy simulator not used.** The operator user had no `iam:Simulate*`; the roles
+  were tested live instead (section 14). A simulator test in CI would catch a policy
+  regression before apply.
+
+**Next steps**
+
+- Terraform in CI: `fmt`, `validate`, `tflint` and a plan comment on every PR that touches
+  `terraform/`, applied from the pipeline instead of a laptop.
+- Image signing and SBOM (cosign, Syft), verified before deploy.
+- Alertmanager routing to Slack, and CloudWatch alarms for the EC2 instance (status check,
+  CPU credits).
+- Monitoring on Kubernetes with kube-prometheus-stack, and the manifests as a Helm chart
+  with values per environment (the optional bonus items).
+- Ship EC2 logs to the same Loki as local, so one Grafana covers every environment.
+- Automatic production promotion after a staging soak time, still behind the reviewer.
 
 ## 17. AI usage note
 
-<!-- TODO(Phase 7): what AI tools were used for and how the work was verified. -->
+Yes, I used AI tools during this task, mainly an AI coding agent working in my terminal and
+editor.
+
+**How I used it**
+
+- **Planning.** I broke the task into phases with approval gates (nothing touches AWS
+  without my explicit go-ahead) and worked through them in order, one pull request per
+  step.
+- **Writing.** The agent wrote most of the first drafts of the application code, tests,
+  Dockerfile, Compose and monitoring config, shell scripts, workflows, Terraform,
+  Kubernetes manifests and this README, following that plan. I asked questions about
+  alternatives along the way (for example ECR or Docker Hub, one CI/CD workflow or two)
+  and made the decisions recorded in section 11.
+- **Running.** The agent ran the commands that produced the evidence in `docs/evidence/`.
+  I approved every step with real-world effect myself: each `terraform apply` and
+  `destroy`, opening the deploy gates, and the AWS account setup. I took and checked the
+  screenshots.
+
+**How the work was checked**
+
+- Nothing is claimed without output: every statement in this README links to a command
+  result or screenshot from a real run.
+- The CI gates check every change, including changes written by the agent.
+- Failure paths were run on purpose rather than assumed: a broken release (automatic
+  rollback), a missing version bump, concurrent rollbacks, IAM roles used outside their
+  scope, alert firing with injected faults.
+- Mistakes found this way were fixed in the open, in the commit history: for example the
+  OIDC trust policy that did not match GitHub's immutable subject (#12) and the account ID
+  showing in CD logs (#14).
+
+I can explain every part of this repository, including the trade-offs I accepted.
