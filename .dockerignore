@@ -1,0 +1,8 @@
+# Allow-list: the build context contains only what the Dockerfile copies.
+# Everything else (.git, .env*, tests, terraform, k8s, monitoring, docs, caches,
+# local virtualenvs) is excluded by the first rule.
+*
+!requirements.txt
+!app/
+**/__pycache__
+**/*.py[cod]
