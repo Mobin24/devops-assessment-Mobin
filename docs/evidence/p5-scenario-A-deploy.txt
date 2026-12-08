@@ -1,0 +1,40 @@
+# Phase 5 — Scenario A: normal deploy of 1.0.1 to staging (push to main). Account ID masked.
+# https://github.com/Mobin24/devops-assessment-Mobin/actions/runs/48059538844 (attempt 1)
+
+success  Build and push image (amd64 + arm64)  (2026-12-08T12:25:50Z -> 2026-12-08T12:26:36Z)
+skipped  Manual rollback (${{ inputs.environment }})  (2026-12-08T12:25:47Z -> 2026-12-08T12:25:47Z)
+success  Deploy to staging  (2026-12-08T12:26:41Z -> 2026-12-08T12:27:04Z)
+skipped  Deploy to production  (2026-12-08T12:27:05Z -> 2026-12-08T12:27:04Z)
+
+== 1_Deploy to staging
+Sending deploy sha-243096cc769db94e2c20c4fbe1b2920fe51ad038 to devops-assessment/staging
+SSM command: db515914-b538-46b1-801b-490cb356436e
+Waiting for i-07a09f3d3d3d21ff1 ...
+----- i-07a09f3d3d3d21ff1: Success -----
+[12:26:51] environment=staging action=deploy current=sha-b230bc09143010cf84188daaf58dd9477a2da5ef target=sha-243096cc769db94e2c20c4fbe1b2920fe51ad038
+[12:26:51] pulling ************.dkr.ecr.ap-southeast-1.amazonaws.com/devops-assessment:sha-243096cc769db94e2c20c4fbe1b2920fe51ad038
+[12:26:52] starting sha-243096cc769db94e2c20c4fbe1b2920fe51ad038
+[12:26:55] smoke test passed (attempt 2)
+[12:26:55] deploy of sha-243096cc769db94e2c20c4fbe1b2920fe51ad038 succeeded
+RESULT=success
+IMAGE_TAG=sha-243096cc769db94e2c20c4fbe1b2920fe51ad038
+PUBLIC_IP=52.77.252.168
+{"status":"ok"}
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.1"}
+
+== 2_Build and push image (amd64 + arm64)
+sha-243096cc769db94e2c20c4fbe1b2920fe51ad038 -> missing
+1.0.1 -> missing
+Decision: build
+48124e8335c1: Waiting
+68eab75b32f8: Waiting
+7ecbe013a2a5: Waiting
+861e3ecba141: Waiting
+      "status": "running",
+      "status": "running",
+              "message": "release 1.0.1 (#13)\n\n* add staging apply and first health check output\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n\n* bump version to 1.0.1\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+            "message": "release 1.0.1 (#13)\n\n* add staging apply and first health check output\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n\n* bump version to 1.0.1\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+              "message": "release 1.0.1 (#13)\n\n* add staging apply and first health check output\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n\n* bump version to 1.0.1\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+            "message": "release 1.0.1 (#13)\n\n* add staging apply and first health check output\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n\n* bump version to 1.0.1\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n\n---------\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>",
+  Platform:  linux/amd64
+  Platform:  linux/arm64

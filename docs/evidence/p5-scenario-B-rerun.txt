@@ -1,0 +1,27 @@
+# Phase 5 — Scenario B: re-run of the same commit (attempt 2). Both tags exist on the same image -> build skipped; the deploy finds the tag already running -> unchanged. Account ID masked.
+# https://github.com/Mobin24/devops-assessment-Mobin/actions/runs/48059538844 (attempt 2)
+
+success  Build and push image (amd64 + arm64)  (2026-12-08T12:27:55Z -> 2026-12-08T12:28:27Z)
+skipped  Manual rollback (${{ inputs.environment }})  (2026-12-08T12:27:53Z -> 2026-12-08T12:27:52Z)
+success  Deploy to staging  (2026-12-08T12:28:32Z -> 2026-12-08T12:28:55Z)
+skipped  Deploy to production  (2026-12-08T12:28:55Z -> 2026-12-08T12:28:55Z)
+
+== 1_Deploy to staging
+Sending deploy sha-243096cc769db94e2c20c4fbe1b2920fe51ad038 to devops-assessment/staging
+SSM command: 62196b50-7a43-49f3-95a3-5305d1b89667
+Waiting for i-07a09f3d3d3d21ff1 ...
+----- i-07a09f3d3d3d21ff1: Success -----
+[12:28:42] environment=staging action=deploy current=sha-243096cc769db94e2c20c4fbe1b2920fe51ad038 target=sha-243096cc769db94e2c20c4fbe1b2920fe51ad038
+[12:28:42] sha-243096cc769db94e2c20c4fbe1b2920fe51ad038 is already running and healthy, nothing to do
+RESULT=unchanged
+IMAGE_TAG=sha-243096cc769db94e2c20c4fbe1b2920fe51ad038
+PUBLIC_IP=52.77.252.168
+{"status":"ok"}
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.1"}
+
+== 2_Build and push image (amd64 + arm64)
+sha-243096cc769db94e2c20c4fbe1b2920fe51ad038 -> sha256:059385df33e25568bb630dca7cb3e1f1ec0fa7b5ceb9915d2768e7a4cd1a01b3
+1.0.1 -> sha256:059385df33e25568bb630dca7cb3e1f1ec0fa7b5ceb9915d2768e7a4cd1a01b3
+Decision: skip
+  Platform:  linux/amd64
+  Platform:  linux/arm64
