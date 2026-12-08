@@ -11,11 +11,11 @@ Prometheus / Grafana / Loki / Alloy / Node Exporter / cAdvisor stack.
 |---|---|---|
 | 0A | Repository foundation | Done |
 | 1 | Application, tests, Docker, Compose | Done |
-| 0B | Terraform bootstrap (state, ECR, OIDC, IAM) | Applied; IAM simulation test pending (operator user cannot run the simulator) |
+| 0B | Terraform bootstrap (state, ECR, OIDC, IAM) | Applied; least privilege proven with live tests (section 14) |
 | 2 | Observability and monitoring | Done |
 | 3 | Health script, systemd timer, PR CI | Done |
-| 4 | AWS infrastructure with Terraform | Code and plans done; staging apply comes with Phase 5 |
-| 5 | CD, deployment, smoke test, rollback | In progress |
+| 4 | AWS infrastructure with Terraform | Done; staging applied, production plan only |
+| 5 | CD, deployment, smoke test, rollback | Done; staging destroy pending |
 | 6 | Kubernetes (kind) | Not started |
 | 7 | Final documentation and cleanup | Not started |
 
@@ -50,7 +50,98 @@ Prometheus / Grafana / Loki / Alloy / Node Exporter / cAdvisor stack.
 
 ## 3. Repository layout
 
-<!-- TODO(Phase 7): annotated directory tree. -->
+How the folders work together, from a code change to a running, monitored service:
+
+```mermaid
+flowchart LR
+    subgraph code["Source"]
+        app["app/<br/>FastAPI service"]
+        tests["tests/<br/>pytest"]
+        docker["Dockerfile<br/>VERSION"]
+    end
+    subgraph ci[".github/workflows"]
+        prci["pr-ci.yml<br/>lint, test, scan"]
+        cd["cd-main.yml<br/>build, push, deploy"]
+    end
+    subgraph aws["AWS"]
+        boot["terraform/bootstrap<br/>state bucket, ECR, OIDC roles"]
+        infra["terraform/infra<br/>EC2, security group, logs"]
+    end
+    scripts["scripts/<br/>ssm-run.sh, deploy.sh,<br/>rollback.sh"]
+    mon["monitoring/ +<br/>docker-compose.yml<br/>Prometheus, Grafana, Loki"]
+    health["scripts/system_health.sh<br/>+ systemd timer"]
+
+    app --> prci
+    tests --> prci
+    docker --> prci
+    prci -->|merge to main| cd
+    boot -.->|roles, registry| cd
+    cd -->|uses| scripts
+    scripts -->|SSM Run Command| infra
+    app -.->|metrics, logs| mon
+```
+
+Every file, with what it is for:
+
+```text
+.
+├── app/                              FastAPI service
+│   ├── main.py                       app factory, startup, uvicorn entry point
+│   ├── config.py                     settings from environment variables, checked at start
+│   ├── logging_config.py             JSON logs to stdout
+│   ├── metrics.py                    Prometheus metrics (requests, latency, errors)
+│   ├── middleware.py                 per-request metrics, access log, fault injection hook
+│   ├── healthcheck.py                Docker HEALTHCHECK (no curl in a distroless image)
+│   └── routes/                       /  /health  /metrics
+├── tests/                            pytest: endpoints, config, metrics, fault injection
+│
+├── Dockerfile                        multi-stage, distroless Python 3.11, non-root, pinned digest
+├── .dockerignore
+├── VERSION                           release version, must be bumped when the image changes
+├── requirements.txt                  runtime dependencies (pinned)
+├── requirements-dev.txt              test and lint tools
+├── pyproject.toml                    ruff, pytest and coverage settings
+├── .env.example                      template for the local .env (the real one is git-ignored)
+├── .trivyignore.yaml                 accepted CVEs, each with a reason and an expiry date
+│
+├── docker-compose.yml                app + full monitoring stack on one machine
+├── monitoring/
+│   ├── prometheus/                   scrape config and alert rules
+│   ├── alloy/                        log collector: Docker logs to Loki
+│   ├── loki/                         log storage config
+│   └── grafana/                      provisioned data sources and 3 dashboards
+│                                     (application, containers, host)
+│
+├── scripts/
+│   ├── system_health.sh              CPU, memory and disk check with thresholds, JSON, log rotation
+│   ├── systemd/                      service + timer: run the health check every 5 minutes
+│   ├── ssm-run.sh                    CI side: sends deploy.sh to the instance through SSM, waits
+│   ├── deploy.sh                     instance side: pull, swap, smoke test, automatic rollback
+│   └── rollback.sh                   manual rollback to the previous tag
+│
+├── .github/
+│   ├── workflows/
+│   │   ├── pr-ci.yml                 4 required checks on every pull request
+│   │   └── cd-main.yml               build multi-arch image, push to ECR, deploy, rollback
+│   └── pull_request_template.md
+│
+├── terraform/
+│   ├── bootstrap/                    applied once: S3 state bucket, ECR, GitHub OIDC, 3 CI roles
+│   └── infra/                        one code base, two environments
+│       ├── envs/                     staging / production: backend config and variables
+│       ├── ec2.tf, iam.tf,           instance, instance role, security group,
+│       │   security_group.tf, ...    CloudWatch log group
+│       └── user_data.sh.tftpl        first boot: Docker, ECR credential helper, app settings
+│
+└── docs/
+    ├── evidence/                     command output behind every claim in this README
+    │                                 (p0b-…, p1-…, … p5-…: one prefix per phase)
+    ├── screenshots/                  dashboards, alerts, CI runs, deploys, CloudWatch
+    └── iam/operator-policy.json      permissions of the human operator who runs Terraform
+```
+
+Files that are never committed: `.env`, `*.tfstate`, `*.tfplan`, `.terraform/`
+(see [`.gitignore`](.gitignore)).
 
 ## 4. Prerequisites and running locally
 
@@ -743,7 +834,30 @@ cannot run at once. No DynamoDB table is needed.
 Plans: [`p4-plan-staging.txt`](docs/evidence/p4-plan-staging.txt) and
 [`p4-plan-production.txt`](docs/evidence/p4-plan-production.txt), 9 resources each.
 
-<!-- TODO(Phase 5): staging apply evidence, destroy instructions. -->
+### Staging: applied and tested
+
+Staging was applied for the Phase 5 tests
+([`p5-apply-staging.txt`](docs/evidence/p5-apply-staging.txt): 9 added) and answered on
+its public IP ([`p5-first-health.txt`](docs/evidence/p5-first-health.txt)). Production was
+**planned but never applied**, to keep cost at zero; its deploy gate stays `false`.
+
+A new `t3.micro` needs **about 5 minutes** before the app answers: user data starts after
+about 8 s, `dnf install docker` takes until about 200 s, then the image is pulled and the app
+answers at about 275 s. CD can only deploy once the SSM agent is online and Docker is
+installed, so wait for that after an apply.
+
+**Destroy** right after the tests, so nothing keeps running and costing money:
+
+```bash
+cd terraform/infra
+terraform init -reconfigure -backend-config=envs/staging.backend.hcl
+terraform destroy -var-file=envs/staging.tfvars
+gh variable set STAGING_DEPLOY_ENABLED --body false   # so CD does not look for a missing instance
+```
+
+The bootstrap stack (state bucket, ECR, roles) is removed last, with
+`terraform -chdir=terraform/bootstrap destroy`, after emptying the ECR repository and the
+versioned state bucket (Terraform refuses to delete them while they hold data).
 
 ## 14. Deployment and rollback strategy
 
@@ -791,7 +905,70 @@ normal deploy, broken release with automatic rollback, manual rollback and toggl
 missing tag (nothing changed), bad input, failed first deploy, and two deploys at once
 (the second waits for the lock).
 
-<!-- TODO(Phase 5): staging evidence, scenarios A-G. -->
+### Tested on staging
+
+Every case below ran through the real pipeline against the real staging instance.
+
+| | Scenario | What happened | Evidence |
+|---|---|---|---|
+| **A** | Normal deploy of 1.0.1 (merge to main) | Image built for amd64 + arm64, pushed, deployed through SSM, smoke tests passed. About **3 s** without service between stopping the old container and the new one answering. | [log](docs/evidence/p5-scenario-A-deploy.txt), [build](docs/evidence/p5-build-push-log.txt), [screenshot](docs/screenshots/p5-deploy-success.png) |
+| **B** | Rerun of the same commit | Build **skipped** (both tags already in ECR), deploy answered `unchanged`, nothing restarted. | [log](docs/evidence/p5-scenario-B-rerun.txt), [screenshot](docs/screenshots/p5-scenario-B-rerun.png) |
+| **C** | Image change without a `VERSION` bump | Failed **before building**: "version 1.0.1 is already used by another image. Bump VERSION." Nothing pushed. | [log](docs/evidence/p5-scenario-C-no-version-bump.txt) |
+| **D** | Broken release (failure drill) | 1.0.2 needed a new required setting, `FEATURE_FLAGS_URL`. It passed CI but crashed on start in staging after 3 s. `deploy.sh` printed the error, **started 1.0.1 again**, checked it and failed the run. Staging kept serving 1.0.1. Fixed forward with a revert released as 1.0.3. | [log](docs/evidence/p5-scenario-D-failure-drill.txt), [screenshot](docs/screenshots/p5-scenario-D-rollback.png) |
+| **E** | Manual rollback | *Run workflow → rollback → staging*: 1.0.3 → 1.0.1 with the same checks. | [log](docs/evidence/p5-scenario-E-manual-rollback.txt), [screenshot](docs/screenshots/p5-scenario-E-manual-rollback.png) |
+| **F** | Two rollbacks started 3 s apart | The second run stayed **pending** until the first finished, then toggled 1.0.1 → 1.0.3. No overlap. | [log](docs/evidence/p5-scenario-F-concurrency.txt) |
+| **G** | Logs in CloudWatch | Every container start (first boot, deploys, rollbacks) and the 1.0.2 `ConfigError` are in `/devops-assessment/staging`. | [log](docs/evidence/p5-scenario-G-cloudwatch.txt), [screenshot](docs/screenshots/p5-scenario-G-cloudwatch.png) |
+
+Final state: staging served 1.0.3
+([screenshot](docs/screenshots/p5-app-browser.png)).
+
+Two rows of the tag table in section 8 were **not produced live**, because each needs a
+broken state that a normal run never creates:
+
+- *SHA tag exists, version tag missing* (alias case): happens only if a run stops between
+  the two tag pushes. Creating it would mean deleting a tag from ECR by hand. The code adds
+  the missing tag to the existing image (`put-image` with the image's own manifest), so no
+  rebuild and no second image with the same version.
+- *Version tag belongs to another image*: blocked by scenario C before it can happen in the
+  normal flow; the same check covers a manually pushed tag.
+
+### Live IAM tests
+
+The three CI roles were tested with real GitHub OIDC tokens from a throw-away branch and
+the `staging` environment
+([`p5-iam-authz-tests.txt`](docs/evidence/p5-iam-authz-tests.txt), 14 cases, all as
+expected):
+
+- a feature branch cannot assume **any** role;
+- the `staging` environment can assume only the staging deploy role, not production and
+  not ecr-push;
+- the staging role cannot send commands to an instance without the staging tags, cannot use
+  another SSM document, cannot use ECR and cannot change EC2 or SSM tags.
+
+The IAM policy simulator could not be used (the operator user has no `iam:Simulate*`
+permission), so these live tests replace it.
+
+### Security notes on SSM deploys
+
+- **Commands run as root.** `AWS-RunShellScript` runs as root on the instance. Whoever can
+  assume a deploy role can run anything on that environment's instance. The roles are
+  limited to one document and to instances with the right tags, and only a job in the
+  matching GitHub environment can assume them. Environments accept only protected branches
+  (`main`), and production also needs a reviewer.
+- **Merge to main = code on the server.** `deploy.sh` is sent from the repository on every
+  deploy. Branch protection (required checks, PR only, no force push, also for admins) is
+  therefore part of the server's security.
+- **Command text is stored.** The full command, including the base64 `deploy.sh`, is kept
+  in SSM command history and CloudTrail. It contains no secrets, and must never contain any.
+- **Size limit.** Run Command limits the size of a command's parameters. `deploy.sh` is
+  about 12 KB once base64-encoded; a much bigger script would have to be stored on S3 or
+  as an SSM document instead.
+- **No SSH fallback.** If the SSM agent stops, there is no other way in except replacing the
+  instance. That is accepted: the instance holds no data, and Terraform can rebuild it.
+- **Account ID in CI logs.** `mask-aws-account-id` hides the account ID in action output,
+  but it still appears once per job, inside the role ARN in the environment echo, because
+  the role ARN is a plain repository variable. An account ID is not a secret (AWS says
+  so), and the roles can only be assumed with this repository's OIDC tokens.
 
 ## 15. Monthly AWS cost estimate
 
