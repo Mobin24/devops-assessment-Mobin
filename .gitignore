@@ -1,0 +1,57 @@
+# --- Secrets and local environment (NEVER commit) ---
+.env
+.env.*
+!.env.example
+.env.k8s
+*.pem
+*.key
+
+# --- Terraform ---
+# State and plans can contain sensitive values.
+*.tfstate
+*.tfstate.*
+.terraform/
+*.tfplan
+crash.log
+crash.*.log
+terraform.tfvars
+*.auto.tfvars
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+# NOTE: .terraform.lock.hcl and envs/*.tfvars are committed on purpose.
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# --- Test and coverage artifacts ---
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# --- Health script output ---
+health_log.txt
+health_log.txt.*
+health_log.lock
+
+# --- Kubernetes demo loop output ---
+loop.txt
+
+# --- Editors and OS ---
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# NOTE: docs/screenshots/ and docs/evidence/ are committed on purpose.
