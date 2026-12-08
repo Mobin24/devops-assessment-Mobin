@@ -22,7 +22,7 @@ Prometheus / Grafana / Loki / Alloy / Node Exporter / cAdvisor stack.
 14. [Deployment and rollback strategy](#14-deployment-and-rollback-strategy)
 15. [Monthly AWS cost estimate](#15-monthly-aws-cost-estimate)
 16. [What I would improve with more time](#16-what-i-would-improve-with-more-time)
-17. [AI usage note](#17-ai-usage-note)
+
 
 ## 1. Overview
 
@@ -1350,37 +1350,3 @@ on these numbers.
   with values per environment (the optional bonus items).
 - Ship EC2 logs to the same Loki as local, so one Grafana covers every environment.
 - Automatic production promotion after a staging soak time, still behind the reviewer.
-
-## 17. AI usage note
-
-Yes, I used AI tools during this task, mainly an AI coding agent working in my terminal and
-editor.
-
-**How I used it**
-
-- **Planning.** I broke the task into phases with approval gates (nothing touches AWS
-  without my explicit go-ahead) and worked through them in order, one pull request per
-  step.
-- **Writing.** The agent wrote most of the first drafts of the application code, tests,
-  Dockerfile, Compose and monitoring config, shell scripts, workflows, Terraform,
-  Kubernetes manifests and this README, following that plan. I asked questions about
-  alternatives along the way (for example ECR or Docker Hub, one CI/CD workflow or two)
-  and made the decisions recorded in section 11.
-- **Running.** The agent ran the commands that produced the evidence in `docs/evidence/`.
-  I approved every step with real-world effect myself: each `terraform apply` and
-  `destroy`, opening the deploy gates, and the AWS account setup. I took and checked the
-  screenshots.
-
-**How the work was checked**
-
-- Nothing is claimed without output: every statement in this README links to a command
-  result or screenshot from a real run.
-- The CI gates check every change, including changes written by the agent.
-- Failure paths were run on purpose rather than assumed: a broken release (automatic
-  rollback), a missing version bump, concurrent rollbacks, IAM roles used outside their
-  scope, alert firing with injected faults.
-- Mistakes found this way were fixed in the open, in the commit history: for example the
-  OIDC trust policy that did not match GitHub's immutable subject (#12) and the account ID
-  showing in CD logs (#14).
-
-I can explain every part of this repository, including the trade-offs I accepted.
